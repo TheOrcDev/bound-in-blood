@@ -1,0 +1,7 @@
+# Rootlings all round and two throwers: the whirl, for pictures that are compared.
+seed 1002
+level medium
+hold begin 1
+wait 16
+hold whirl 60 point 0.3 0.1
+expect hits >= 4

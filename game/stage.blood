@@ -1,0 +1,131 @@
+/// Beginnings that are always the same, in the clearing alone: for pictures that are compared, the film, and measuring.
+namespace game
+
+/// Four hounds round him (plays/still.play).
+const POSED: u64 = 1000
+/// He comes in from the left, and three hounds and their leader are there (plays/film.play).
+const FILMED: u64 = 1001
+/// Thirty hounds at once: what a crowd costs.
+const CROWD: u64 = 1030
+/// Six rootlings and two throwers: the second still (plays/still2.play).
+const SMALL: u64 = 1002
+/// The cave: the first hall with its fires (plays/still3.play).
+const CAVE: u64 = 1003
+/// Things on the ground, a full bag, and all that can be worn on him (plays/loot.play, plays/bag.play).
+const FOUND: u64 = 1004
+/// The moss troll in the clearing, its fists in the air (plays/still4.play).
+const TROLLED: u64 = 1005
+/// The Hall under the Tree with the Buried Stag, hurt so far that it wakes the roots (plays/still5.play).
+const HALL: u64 = 1006
+/// The Lamp Eater at a fire bowl of the first hall (plays/still6.play).
+const EATEN: u64 = 1007
+fn staged(seed: u64) -> bool { seed >= 1000 && seed < 1100 }
+
+fn on_stage(seed: u64, level: u32, known: Option<Ways>) -> Play {
+    let g = empty(seed, level, if seed == FILMED { kit.vec3(-8.6, 0.0, 2.2) } else if seed == CAVE { kit.vec3(77.0, 0.0, -1.0) } else if seed == HALL { kit.vec3(131.4, 0.0, 2.6) } else if seed == EATEN { kit.vec3(75.6, 0.0, 1.0) } else { kit.vec3(-0.3, 0.0, 0.6) }, seed == CAVE || seed == HALL || seed == EATEN, known)
+    let n: u32 = 0
+    if seed == POSED {
+        for (x, z) in [(1.35f32, 1.25f32), (-3.0, -1.2), (3.3, -2.9), (-2.7, 2.6)] {
+            let f = hound(7, n, kit.vec3(x, 0.0, z), 1.0)
+            f.begin(if n == 0 { Does.Crouches } else { Does.Circles })
+            f.wait = 400
+            f.way = g.hero.at.minus(f.at).level().unit()
+            g.foes.push(f)
+            n += 1
+        }
+    } else if seed == FILMED {
+        g.hero.way = kit.RIGHT
+        g.hero.actor.step(g.hero.at, kit.RIGHT)
+        g.eye = Eye.new(g.hero.at.plus(kit.vec3(1.2, 0.0, 0.0)))
+        for (x, z, wait) in [(3.4f32, -0.2f32, 170u32), (1.6, -5.4, 330), (6.6, 4.2, 420), (12.0, -5.0, 200)] {
+            let f = hound(21, n, kit.vec3(x, 0.0, z), if n == 3 { 1.32 } else { 1.0 })
+            f.begin(if n == 3 { Does.Comes } else { Does.Circles })
+            f.wait = wait
+            f.way = kit.vec3(-1.0, 0.0, 0.2).unit()
+            f.round = if n == 1 { -1.0 } else { 1.0 }
+            g.foes.push(f)
+            n += 1
+        }
+    } else if seed == CROWD {
+        for k in 0..30u32 {
+            let (far, a) = (k.to_f32(), k.to_f32() * 2.4)
+            let f = hound(77, k, g.ground.free(kit.vec3(a.cos() * (1.8 + 0.13 * far), 0.0, a.sin() * (1.6 + 0.10 * far)), 0.42), 1.0)
+            f.begin(.Circles)
+            f.wait = 60 + k * 9
+            g.foes.push(f)
+        }
+    } else if seed == SMALL {
+        g.hero.rage = 100.0
+        for (x, z) in [(1.1f32, 0.9f32), (1.5, -0.6), (-1.6, 1.4), (0.2, 2.3), (-1.9, -0.5), (0.4, -1.5)] {
+            let f = foe(.Rootling, .None, 5, n, kit.vec3(x, 0.0, z))
+            f.begin(.Comes)
+            f.wait = 30 + n * 5
+            f.way = g.hero.at.minus(f.at).level().unit()
+            g.foes.push(f)
+            n += 1
+        }
+        for (x, z) in [(4.4f32, -3.0f32), (-4.6, -2.6)] {
+            let f = foe(.Thrower, .None, 5, n, kit.vec3(x, 0.0, z))
+            f.begin(.Throws)
+            f.since = 8
+            f.way = g.hero.at.minus(f.at).level().unit()
+            g.foes.push(f)
+            n += 1
+        }
+    } else if seed == FOUND {
+        g.hero.way = kit.vec3(0.5, 0.0, 1.0).unit()
+        g.hero.actor.step(g.hero.at, g.hero.way)
+        g.goods.worn[0] = .Some(gold(HOMING, 3))
+        g.goods.worn[1] = .Some(Item { kind: 0, quality: 1, level: 2, better: 2, one: HARM })
+        for name in [WOLF, ROOT, HOOVES] { g.goods.worn[gold_kind(name).to_u64() + 1] = .Some(gold(name, 3)) }
+        g.goods.worn[3] = .Some(Item { kind: 2, quality: 1, level: 3, one: ARMOUR, two: HEALTH })
+        g.goods.worn[5] = .Some(Item { kind: 4, level: 2 })
+        let r = kit.dice(12, "bag")
+        for n in 0..11u64 { g.goods.bag[n] = .Some(found(mut r, 1 + (n % 4).to_u32(), 0)) }
+        g.goods.bag[8] = .Some(gold(HEART, 4))
+        g.goods.amber = 164
+        g.goods.learned = 330
+        g.goods.points = 2
+        g.goods.ranks = [2, 1, 0]
+        for (kind, quality, x, z) in [(0u32, 1u32, 1.7f32, 0.9f32), (1, 0, -1.9, 1.2), (5, 1, -2.3, -1.3), (4, 0, 2.4, -1.4), (6, 2, 0.6, 2.3)] {
+            g.drops.push(Drop { at: g.hero.at.plus(kit.vec3(x, 0.0, z)), from: g.hero.at, item: .Some(if quality == 2 { gold(HEART, 2) } else { Item { kind, quality, level: 2, one: if quality == 1 { SPEED } else { 0 } } }), when: 0, left: true })
+        }
+        for (x, z) in [(3.6f32, 0.6f32), (-3.6, 0.2), (-0.8, 3.4)] { g.drops.push(Drop { at: g.hero.at.plus(kit.vec3(x, 0.0, z)), from: g.hero.at, amber: 6, when: 0 }) }
+        renew(mut g)
+        g.hero.health = 0.8 * g.hero.might.health
+        g.hero.rage = 62.0
+    } else if seed == TROLLED || seed == HALL || seed == EATEN {
+        let (kind, name, x, z): (Kind, Name, f32, f32) = if seed == TROLLED { (.Troll, .None, 2.1, -1.2) } else if seed == HALL { (.Stag, .Buried, 134.4, -1.4) } else { (.Crawler, .LampEater, 77.6, 2.9) }
+        let f = foe(kind, name, 5, 0, kit.vec3(x, 0.0, z))
+        f.begin(if seed == EATEN { Does.Comes } else { Does.Slams })
+        f.wait = 60
+        f.way = g.hero.at.minus(f.at).level().unit()
+        g.hero.way = f.way.times(-1.0)
+        g.hero.actor.step(g.hero.at, g.hero.way)
+        g.hero.rage = 70.0
+        if seed == HALL {
+            f.health = f.most * 0.3
+            g.clock = 60
+            for k in 0..5u32 { g.roots.push(Root { at: g.ground.free(g.hero.at.plus(kit.vec3((k.to_f32() * 1.3).cos() * -3.4, 0.0, (k.to_f32() * 1.3).sin() * 2.6 + 0.4)), 0.4), when: 36 + k * 6 }) }
+        }
+        g.foes.push(f)
+    } else if seed == CAVE {
+        g.hero.way = kit.RIGHT
+        g.hero.actor.step(g.hero.at, kit.RIGHT)
+        g.hero.rage = 60.0
+        for (x, z) in [(79.6f32, -2.4f32), (78.8, 1.5), (75.0, -2.8)] {
+            let f = foe(.Crawler, .None, 9, n, kit.vec3(x, 0.0, z))
+            f.begin(.Comes)
+            f.wait = 40 + n * 10
+            f.way = g.hero.at.minus(f.at).level().unit()
+            g.foes.push(f)
+            n += 1
+        }
+        let s = foe(.Sporeback, .None, 9, n, kit.vec3(81.2, 0.0, -0.4))
+        s.begin(.Comes)
+        s.wait = 50
+        s.way = g.hero.at.minus(s.at).level().unit()
+        g.foes.push(s)
+    }
+    g
+}

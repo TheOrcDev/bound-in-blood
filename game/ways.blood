@@ -1,0 +1,76 @@
+/// How monsters find him: one map of steps away from the hero that all of them share. Cells of half a metre over the whole walkable world.
+namespace game
+
+const CELL: f32 = 0.5
+const FROM_X: f32 = -63.0
+const FROM_Z: f32 = -17.0
+const ACROSS: u32 = 422
+const DEEP: u32 = 66
+/// So far away nobody looks for him any more: ten for each cell.
+const LOOKS: u32 = 620
+const NEVER: u32 = 100000
+
+/// `touched`: the cells that were counted last, so that only those are cleared.
+pub struct Ways { open: Vec<bool>, far: Vec<u32>, touched: Vec<u32> }
+fn Ways.new(ground: Ground) -> Ways {
+    let open: Vec<bool> = Vec.filled((ACROSS * DEEP).to_u64(), false)
+    // the outermost cells stay closed, so nothing ever steps over the map's edge
+    for z in 1..DEEP - 1 { for x in 1..ACROSS - 1 { let p = middle_of(x, z) ; if ground.inside(p.x, p.z) { open[(z * ACROSS + x).to_u64()] = ground.clear(p.x, p.z, 0.40) } } }
+    Ways { open, far: Vec.filled((ACROSS * DEEP).to_u64(), NEVER), touched: [] }
+}
+fn middle_of(x: u32, z: u32) -> kit.Vec3 { kit.vec3(FROM_X + (x.to_f32() + 0.5) * CELL, 0.0, FROM_Z + (z.to_f32() + 0.5) * CELL) }
+fn cell_of(at: kit.Vec3) -> (u32, u32) {
+    (((at.x - FROM_X) / CELL).clamp(1.0, (ACROSS - 2).to_f32()).to_u32(), ((at.z - FROM_Z) / CELL).clamp(1.0, (DEEP - 2).to_f32()).to_u32())
+}
+/// Counts the steps to `goal` from everywhere around. Straight steps 10, slanting ones 14, so that ways don't zigzag, and never slanting past a
+/// corner. The nearest first, in fifteen heaps that go round: each cell is looked at once.
+fn Ways.count(mut w: Ways, goal: kit.Vec3) {
+    for c in w.touched { w.far[c.to_u64()] = NEVER }
+    let touched: Vec<u32> = []
+    let heaps: Vec<Vec<u32>> = [[] for _ in 0..15u32]
+    let (gx, gz) = cell_of(goal)
+    // he may stand closer to a wall than a cell's middle allows: then begin at whatever is open beside him
+    for dz in 0..3u32 { for dx in 0..3u32 {
+        let c = (gz + dz - 1) * ACROSS + gx + dx - 1
+        let own = dx == 1 && dz == 1
+        if !w.open[c.to_u64()] && !own { continue }
+        let far: u32 = if own { 0 } else if dx == 1 || dz == 1 { 10 } else { 14 }
+        w.far[c.to_u64()] = far
+        touched.push(c)
+        heaps[far.to_u64()].push(c)
+    } }
+    for far in 0..LOOKS {
+        let now = std.mem.replace(mut heaps[(far % 15).to_u64()], [])
+        for c in now {
+            if w.far[c.to_u64()] != far { continue }
+            // beside it first: left, right, up, down
+            let around: [u32; 4] = [c - 1, c + 1, c - ACROSS, c + ACROSS]
+            for n in around { w.reach(n, far + 10, mut touched, mut heaps) }
+            for (a, b, n) in [(0u64, 2u64, c - ACROSS - 1), (1, 2, c - ACROSS + 1), (0, 3, c + ACROSS - 1), (1, 3, c + ACROSS + 1)] {
+                if w.open[around[a].to_u64()] && w.open[around[b].to_u64()] { w.reach(n, far + 14, mut touched, mut heaps) }
+            }
+        }
+    }
+    w.touched = touched
+}
+fn Ways.reach(mut w: Ways, c: u32, far: u32, mut touched: Vec<u32>, mut heaps: Vec<Vec<u32>>) {
+    let k = c.to_u64()
+    if !w.open[k] || w.far[k] <= far { return }
+    if w.far[k] == NEVER { touched.push(c) }
+    w.far[k] = far
+    heaps[(far % 15).to_u64()].push(c)
+}
+/// Which way to go from here: straight if nothing is between, else to the neighbour that is nearer to him.
+fn Ways.way(w: Ways, ground: Ground, at: kit.Vec3, goal: kit.Vec3, r: f32) -> kit.Vec3 {
+    let to = goal.minus(at).level()
+    if to.length() < 1.6 || ground.straight(at, goal, r) { return to.unit() }
+    let (x, z) = cell_of(at)
+    let (best, way): (u32, kit.Vec3) = (w.far[(z * ACROSS + x).to_u64()], to.unit())
+    for dz in 0..3u32 { for dx in 0..3u32 {
+        let far = w.far[((z + dz - 1) * ACROSS + x + dx - 1).to_u64()]
+        if far < best { best = far ; way = middle_of(x + dx - 1, z + dz - 1).minus(at).level().unit_or(way) }
+    } }
+    way
+}
+/// How many metres it is to him on foot. A large number when there is no way.
+fn Ways.metres(w: Ways, at: kit.Vec3) -> f32 { let (x, z) = cell_of(at) ; w.far[(z * ACROSS + x).to_u64()].to_f32() * CELL / 10.0 }

@@ -1,0 +1,60 @@
+namespace world
+
+/// The game's first ten model slots include the held axes and worn armour.
+/// Offsets are measured in metres after tipping each attachment off its joint.
+/// Rotate the offset with the piece so the pickup point stays in the middle.
+fn laid_gear(mut p:kit.Picture,at:kit.Vec3,kind:u32,quality:u32,yaw:f32) {
+    let model = if kind==0 { if quality==0 { 0u32 } else if quality==1 { 3 } else { 4 } } else { 4+kind }
+    let flat = kit.turn_about(kit.AHEAD,kit.degrees(90.0))
+    let (lay,shift) = match kind {
+        0 => (flat,kit.vec3(-0.19,0.062,0.036))
+        1 => (kit.turn_about(kit.RIGHT,1.26),kit.vec3(0.0,0.145,-0.107))
+        2 => (kit.Turn {},kit.vec3(0.0,-0.188,0.0))
+        3 => (kit.Turn {},kit.vec3(0.0,0.069,0.024))
+        4 => (kit.turn_about(kit.RIGHT,kit.degrees(90.0)),kit.vec3(0.094,0.102,0.060))
+        _ => (flat,kit.vec3(-0.028,0.107,0.074))
+    }
+    let a = if kind==0 { yaw } else { std.f32.PI+yaw }
+    let turn = lay.then(kit.turn_about(kit.UP,a))
+    p.add(kit.Thing {shape:.Model(model),at:at.plus(shift.turned(a)),turn,casts:true})
+}
+
+/// Kinds run from axe to amber in bag order. Quality is plain, blue or named.
+pub fn loot(mut p:kit.Picture,v:View,at:kit.Vec3,kind:u32,quality:u32) {
+    if kind>8 || !seen(v,at.plus(kit.UP),2.0) { return }
+    let phase = at.x*1.78 + at.z*3.23
+    let yaw = if kind==0 { -0.81f32 } else { 0.42*phase.sin() }
+    let foot = at.plus(kit.UP.times(0.036))
+    if kind<6 {
+        laid_gear(mut p,at,kind,quality,yaw)
+    } else {
+        // The amulet, flask and amber keep their ground meshes.
+        p.add(kit.Thing {shape:.Model(v.models+28+kind),at:foot,turn:kit.turn_about(kit.UP,yaw),casts:false})
+    }
+    let tone = if quality==2 { kit.rgb(0xFFE377) } else if quality==1 { kit.rgb(0x69BFFF) } else { kit.rgb(0xFCF9EB) }
+    let t = v.time*2.7 + phase
+    if quality==2 {
+        // One soft patch just above the ground. Each ember has its own
+        // rising arc and fades at both ends, with no streak behind it.
+        let glow = foot.plus(kit.UP.times(0.08))
+        p.sprites.push(kit.Sprite {at:glow,tail:glow,size:0.86,bright:0.16+0.026*(t*0.49).sin(),color:tone})
+        for j in 0..5u32 {
+            let a = 2.396*j.to_f32()+phase
+            let age = std.f32.rem_euclid(v.time*0.26+phase*0.19+j.to_f32()*0.2,1.0)
+            let drift = a+1.67*age
+            let h = age*(0.78+0.17*a.cos())
+            let mote = glow.plus(kit.vec3(0.13*drift.cos()+0.048*(a+age*7.0).sin(),h,0.12*drift.sin()))
+            let ember = j%2==0
+            let fade = (age*7.0).min(1.0)*(1.0-age)*(0.86+0.14*(t+a).sin())
+            p.sprites.push(kit.Sprite {at:mote,tail:mote,look:if ember { .Spark } else { .Dust },
+                size:if ember { 0.036 } else { 0.061 },bright:if ember { 0.58 } else { 0.24 },fade,color:tone})
+        }
+        return
+    }
+    let q = foot.plus(kit.UP.times(if kind==7 { 0.46 } else { 0.22 }))
+    let glint = q.plus(spot(t.sin()*0.13,t.cos()*0.09))
+    let plain = quality==0
+    let shine = 1.75+0.67*t.sin()
+    p.sprites.push(kit.Sprite {at:glint,tail:glint,size:if plain { 0.12 } else { 0.18 },bright:if plain { 0.21*shine } else { shine },color:tone})
+    p.sprites.push(kit.Sprite {at:q,tail:q,size:0.92,bright:if plain { 0.04 } else { 0.61 },color:tone})
+}

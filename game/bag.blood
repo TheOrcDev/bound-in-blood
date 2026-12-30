@@ -1,0 +1,175 @@
+/// The bag: a screen of its own, and all stands still while it is open. Left button: wear, take off, learn. Right button: throw away, and beside a
+/// burning hearth stone melt, or make an axe better.
+namespace game
+
+/// What the arrow is on.
+@derive(Copy, Eq)
+pub enum Spot { None, Worn(u64), Bag(u64), Line(u64) }
+
+/// Middles of the fields, in hundredths of the picture's height from its middle, right and down.
+const FIELD: f32 = 11.4
+fn worn_at(k: u64) -> (f32, f32) { (-60.5 + 12.4 * (k % 2).to_f32(), -21.0 + 12.4 * (k / 2).to_f32()) }
+fn bag_at(k: u64) -> (f32, f32) { (-29.5 + 12.4 * (k % 5).to_f32(), -21.0 + 12.4 * (k / 5).to_f32()) }
+fn line_at(k: u64) -> (f32, f32) { (42.7, -21.0 + 14.0 * k.to_f32()) }
+const PLUS: f32 = 20.0
+
+fn arrow_of(i: kit.Moves) -> (f32, f32) { (i.point_x * 50.0 / i.narrow, -i.point_y * 50.0 / i.narrow) }
+fn within(x: f32, y: f32, at: (f32, f32), half: f32) -> bool { (x - at.0).abs() <= half && (y - at.1).abs() <= half }
+fn spot_at(x: f32, y: f32) -> Spot {
+    for k in 0..WORN { if within(x, y, worn_at(k), FIELD / 2.0) { return .Worn(k) } }
+    for k in 0..BAG { if within(x, y, bag_at(k), FIELD / 2.0) { return .Bag(k) } }
+    for k in 0..3u64 { let (lx, ly) = line_at(k) ; if within(x, y, (lx + PLUS, ly), 4.0) { return .Line(k) } }
+    .None
+}
+
+fn bag_step(mut g: Play, i: kit.Input) {
+    let (x, y) = arrow_of(i.now)
+    g.spot = spot_at(x, y)
+    let (left, right) = (i.pressed(STRIKE), i.pressed(WHIRL))
+    if !left && !right { return }
+    let stone = g.stone().is_some()
+    let done = match g.spot {
+        .Bag(k) => {
+            if left { let y = g.goods.wears(k) ; if y { g.heard.wear = true } ; y }
+            else if stone { let y = g.goods.melts(k) ; if y { g.heard.melt = true } ; y }
+            else if g.goods.bag[k] is .Some(item) {
+                g.goods.bag[k] = .None
+                makes_room(mut g)
+                g.drops.push(Drop { at: beside_at(g, g.hero.at, g.hero.way.times(0.6)), from: g.hero.at, item: .Some(item), when: g.clock, left: true })
+                g.heard.drop = true
+                g.heard.at = g.hero.at
+                true
+            } else { false }
+        }
+        .Worn(k) => {
+            if left { let y = g.goods.takes_off(k) ; if y { g.heard.wear = true } ; y }
+            else if stone { let y = g.goods.betters(k) ; if y { g.heard.melt = true } ; y } else { false }
+        }
+        .Line(k) => { let y = left && g.goods.spends(k) ; if y { g.heard.level = true } ; y }
+        .None => false
+    }
+    if !done { return }
+    renew(mut g)
+    if stone { keeps(mut g) }
+}
+
+const BRASS: u32 = 0x8A7246
+const DARK: u32 = 0x14100C
+const PALE: u32 = 0xF1E4C6
+fn tone(quality: u32) -> kit.Color { if quality == 2 { kit.rgb(0xF2C14E) } else if quality == 1 { kit.rgb(0x7FB4E8) } else { kit.rgb(0xD8CDB4) } }
+fn picture_of(kind: u32) -> (str, str) {
+    match kind {
+        0 => (icon_axe(), icon_axe_shine()), 1 => (icon_mask(), icon_mask_shine()), 2 => (icon_mantle(), icon_mantle_shine()), 3 => (icon_belt(), icon_belt_shine())
+        4 => (icon_bracers(), icon_bracers_shine()), 5 => (icon_boots(), icon_boots_shine()), _ => (icon_amulet(), icon_amulet_shine())
+    }
+}
+/// The painted picture of a thing, by its kind.
+fn painted_of(kind: u32) -> str { match kind { 0 => "ui/axe.webp", 1 => "ui/helmet.webp", 2 => "ui/mantle.webp", 3 => "ui/belt.webp", 4 => "ui/bracer.webp", 5 => "ui/boots.webp", _ => "ui/amulet.webp" } }
+/// A picture in two tones: the cut shape, and the light on it.
+fn cut(mut w: kit.Words, corner: kit.Corner, x: f32, y: f32, size: f32, color: kit.Color, two: (str, str)) {
+    w.icon(corner, x, y, size, color.mix(kit.rgb(0x000000), 0.35), two.0)
+    w.icon(corner, x, y, size, color.mix(kit.rgb(0xFFFFFF), 0.25), two.1)
+}
+/// Further in by so much, measured from the corner's own edge, so that boxes lie in the middle of each other.
+fn into(corner: kit.Corner, x: f32, y: f32, by: f32) -> (f32, f32) { match corner { .Middle => (x, y), .Bottom => (x, y + by), .Top => (x, y + by), _ => (x + by, y + by) } }
+/// A field with a worked frame: a dark seam, the metal, a light upper edge, the ground.
+fn field(mut w: kit.Words, corner: kit.Corner, x: f32, y: f32, wide: f32, high: f32, metal: kit.Color, ground: kit.Color) {
+    w.box(corner, x, y, wide, high, 1.3, kit.rgb(0x060504).faded(0.8))
+    let (ax, ay) = into(corner, x, y, 0.25)
+    w.box(corner, ax, ay, wide - 0.5, high - 0.5, 1.1, metal)
+    let (bx, by) = into(corner, x, y, 0.65)
+    w.box(corner, bx, by, wide - 1.3, high - 1.3, 0.8, ground)
+}
+fn item_field(mut w: kit.Words, at: (f32, f32), item: Option<Item>, on: bool, empty: Option<u32>) {
+    let quality = if item is .Some(i) { i.quality } else { 0 }
+    let metal = if on { kit.rgb(0xF6DC9A) } else if item.is_some() && quality > 0 { tone(quality).mix(kit.rgb(DARK), 0.25) } else { kit.rgb(0x5C4C31) }
+    field(mut w, .Middle, at.0, at.1, FIELD, FIELD, metal, if quality == 2 { kit.rgb(0x33240C) } else if quality == 1 { kit.rgb(0x16222F) } else { kit.rgb(0x1B1611) })
+    if item is .Some(i) {
+        // a seam of the ground stays round the picture: it tells the quality, together with the frame
+        w.image(.Middle, at.0, at.1, FIELD - 2.1, painted_of(i.kind), 1.0)
+        if i.better > 0 { w.text(.Middle, at.0 + 3.6, at.1 + 3.6, 2.8, kit.rgb(0xFFB765), "+${i.better}") }
+    } else if empty is .Some(kind) { w.icon(.Middle, at.0, at.1, 8.0, kit.rgb(0x3A3024), picture_of(kind).0) }
+}
+fn line_name(k: u64) -> str { if k == 0 { "Whirl" } else if k == 1 { "Leap" } else { "Throw" } }
+fn line_tells(k: u64) -> str { if k == 0 { "harder, wider, cheaper" } else if k == 1 { "harder, farther, cheaper" } else { "harder and farther" } }
+
+/// The bag itself: a frame of forged iron, leather inside, a plate with three rivets on each corner, a brass thread along the edge.
+fn chest_lid(mut w: kit.Words, wide: f32, high: f32) {
+    w.box(.Middle, 0.0, 0.7, wide + 1.6, high + 1.6, 2.0, kit.rgb(0x000000).faded(0.55))
+    w.box(.Middle, 0.0, 0.0, wide, high, 1.4, kit.rgb(0x3B3630))
+    w.box(.Middle, 0.0, 0.2, wide - 0.6, high - 0.6, 1.2, kit.rgb(0x24201C))
+    w.box(.Middle, 0.0, 0.0, wide - 4.0, high - 4.0, 0.7, kit.rgb(BRASS))
+    w.box(.Middle, 0.0, 0.0, wide - 4.7, high - 4.7, 0.6, kit.rgb(0x1D140D))
+    let plates: [(f32, f32, str); 4] = [(-1.0, -1.0, "M0 0H100V20L64 24Q36 32 24 62L20 100H0Z"), (1.0, -1.0, "M100 0H0V20L36 24Q64 32 76 62L80 100H100Z"), (-1.0, 1.0, "M0 100H100V80L64 76Q36 68 24 38L20 0H0Z"), (1.0, 1.0, "M100 100H0V80L36 76Q64 68 76 38L80 0H100Z")]
+    for (sx, sy, path) in plates {
+        let (x, y) = (sx * (wide / 2.0 - 6.6), sy * (high / 2.0 - 6.6))
+        w.icon(.Middle, x + 0.25, y + 0.35, 14.4, kit.rgb(0x080706), path)
+        w.icon(.Middle, x, y, 14.0, kit.rgb(0x6B5B42), path)
+        w.icon(.Middle, x + sx * 0.35, y + sy * 0.35, 13.0, kit.rgb(0x4A4034), path)
+        for (rx, ry) in [(5.2f32, 5.2f32), (-3.4, 5.4), (5.4, -3.4)] {
+            w.box(.Middle, x + sx * rx, y + sy * ry + 0.15, 1.5, 1.5, 0.75, kit.rgb(0x0C0A08))
+            w.box(.Middle, x + sx * rx, y + sy * ry, 1.2, 1.2, 0.6, kit.rgb(0xA98A54))
+            w.box(.Middle, x + sx * rx - 0.15, y + sy * ry - 0.2, 0.45, 0.35, 0.2, kit.rgb(0xF0DCA8))
+        }
+    }
+}
+/// A part of it that lies deeper: shade along its upper edge, a thread of light along the lower one.
+fn sunk(mut w: kit.Words, x: f32, y: f32, wide: f32, high: f32) {
+    w.box(.Middle, x, y + 0.25, wide, high, 0.9, kit.rgb(0x4B3B27).faded(0.7))
+    w.box(.Middle, x, y, wide, high, 0.9, kit.rgb(0x0A0705))
+    w.box(.Middle, x, y + 0.35, wide - 0.5, high - 0.7, 0.8, kit.rgb(0x150F0A))
+}
+
+fn bag_shown(mut w: kit.Words, g: Play) {
+    let (pale, dim) = (kit.rgb(PALE), kit.rgb(0xB5A684))
+    let stone = g.stone().is_some()
+    w.box(.Middle, 0.0, 0.0, 400.0, 220.0, 0.0, kit.rgb(0x050403).faded(0.55))
+    chest_lid(mut w, 146.0, 84.0)
+    for (x, y, wide, high) in [(-54.3f32, -2.4f32, 28.4f32, 53.4f32), (-4.7, -2.4, 65.4, 53.4), (49.6, 3.9, 39.6, 66.0), (-20.4, 31.4, 96.6, 11.0)] { sunk(mut w, x, y, wide, high) }
+    for (x, says) in [(-54.3f32, "Worn"), (-4.7, "Bag"), (49.6, "Level ${g.goods.level()}")] {
+        w.text(.Middle, x, -33.6, 4.2, kit.rgb(0xE9CF97), says)
+        let half = (w.width(4.2, says) ?? 12.0) / 2.0 + 2.0
+        for side in [-1.0f32, 1.0] { w.box(.Middle, x + side * (half + 2.2), -33.4, 4.0, 0.3, 0.1, kit.rgb(BRASS)) ; w.box(.Middle, x + side * half, -33.4, 0.9, 0.9, 0.4, kit.rgb(0xC9A25C)) }
+    }
+    for k in 0..WORN { item_field(mut w, worn_at(k), g.goods.worn[k], g.spot == .Worn(k), .Some(if k < 2 { 0 } else { (k - 1).to_u32() })) }
+    for k in 0..BAG { item_field(mut w, bag_at(k), g.goods.bag[k], g.spot == .Bag(k), .None) }
+    let signs: [str; 3] = ["ui/whirl.webp", "ui/leap.webp", "ui/throw.webp"]
+    for k in 0..3u64 {
+        let (x, y) = line_at(k)
+        field(mut w, .Middle, x - 4.0, y, FIELD, FIELD, kit.rgb(BRASS), kit.rgb(0x2A1B10))
+        w.image(.Middle, x - 4.0, y, FIELD - 1.5, signs[k], 1.0)
+        for n in 0..MOST_RANK { w.box(.Middle, x + 6.0 + n.to_f32() * 3.0, y + 0.6, 2.2, 2.2, 0.6, if n < g.goods.ranks[k] { kit.rgb(0xF0B34A) } else { kit.rgb(0x3A3024) }) }
+        w.text(.Middle, x + 9.0, y - 3.6, 3.2, pale, line_name(k))
+        if g.goods.points > 0 && g.goods.ranks[k] < MOST_RANK {
+            field(mut w, .Middle, x + PLUS, y, 7.0, 7.0, if g.spot == .Line(k) { kit.rgb(0xFFE9B0) } else { kit.rgb(0xD69A3C) }, kit.rgb(0x5A3510))
+            w.text(.Middle, x + PLUS, y - 0.2, 5.4, pale, "+")
+        }
+    }
+    w.text(.Middle, 49.6, 19.0, 3.0, if g.goods.points > 0 { kit.rgb(0xFFCF7A) } else { dim }, if g.goods.points == 1 { "1 point to spend" } else { "${g.goods.points} points to spend" })
+    // what he is, in one line
+    let m = g.hero.might
+    w.box(.Middle, 49.6, 22.0, 34.0, 0.25, 0.1, kit.rgb(0x5C4C31))
+    for (n, name, much) in [(0u32, "Health", "${m.health.round().to_i64()}"), (1, "Damage", "${(m.harm * 100.0).round().to_i64()} %"), (2, "Speed", "${(m.speed * 100.0).round().to_i64()} %"), (3, "Amber", "${g.goods.amber}")] {
+        let (x, y) = (41.0 + 17.2 * (n % 2).to_f32(), 24.8 + 5.7 * (n / 2).to_f32())
+        w.text(.Middle, x, y, 2.2, kit.rgb(0x9C8C68), name)
+        w.text(.Middle, x, y + 2.7, 2.9, pale, much)
+    }
+    // what the arrow is on
+    let item: Option<Item> = match g.spot { .Worn(k) => g.goods.worn[k], .Bag(k) => g.goods.bag[k], _ => .None }
+    if item is .Some(i) {
+        w.text(.Middle, -20.4, 28.2, 3.5, tone(i.quality), i.called())
+        let all = ""
+        let lines = i.lines()
+        let most = if i.quality == 2 { 1u64 } else { lines.len() }
+        for k in 0..most { if k > 0 { all.push(",  ") } ; all.push(lines[k]) }
+        w.text(.Middle, -20.4, 31.8, 2.7, pale, all)
+        if i.quality == 2 { w.text(.Middle, -20.4, 34.9, 2.7, kit.rgb(0xF2C14E), lines[lines.len() - 1]) }
+    }
+    let tells = match g.spot {
+        .Line(k) => "${line_name(k)}: ${line_tells(k)}"
+        .Bag(_) => if item is .Some(i) { if stone { "Left: wear.  Right: melt into ${i.melts()} amber" } else { "Left: wear.  Right: throw away" } } else { "" }
+        .Worn(k) => if item is .Some(i) { if k < 2 { if !stone { "A hearth stone makes it better" } else if i.better >= BETTER { "It can't be made better" } else { "Right: make it better for ${i.price()} amber" } } else { "Left: take it off" } } else { "" }
+        .None => if stone { "The hearth stone burns: it melts things and makes axes better" } else { "All stands still while the bag is open.  I closes it" }
+    }
+    w.text(.Middle, 0.0, 45.4, 3.2, pale, tells)
+}

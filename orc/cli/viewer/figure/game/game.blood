@@ -1,0 +1,47 @@
+/// One figure as a game shows it, by `p.actor`, for `orc model`: at rest, and standing as one of its clips has it at one second. The tools say
+/// which by the input, so nothing has to be built anew for a file. Its clips have numbers for names here.
+namespace game
+
+const HIDE: u32 = 0
+/// `look_x`, `look_y`: where its feet are, right and back. `wheel`: how tall it is. `point_x`: which way its file looks, one of FRONTS.
+const SIZE: u32 = 1
+/// `point_x`: which clip. `point_y`: at which second.
+const CLIP: u32 = 2
+
+pub struct Play { one: kit.Actor, at: kit.Vec3, hidden: bool = false, ground: bool = false }
+
+fn front(which: f32) -> kit.Vec3 {
+    if which == 1.0 { kit.vec3(0.0, 0.0, -1.0) } else if which == 2.0 { kit.vec3(1.0, 0.0, 0.0) } else if which == 3.0 { kit.vec3(-1.0, 0.0, 0.0) } else { kit.vec3(0.0, 0.0, 1.0) }
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("A figure").action("hide", []).action("size", []).action("clip", []) }
+    fn figures() -> Vec<str> { ["figure.glb"] }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Play { Play { one: kit.actor("figure.glb", 1.0, kit.vec3(0.0, 0.0, 0.0)), at: kit.vec3(0.0, 0.0, 0.0) } }
+    fn step(mut g: Play, i: kit.Input, mut _s: kit.Sound) {
+        g.hidden = i.holds(HIDE)
+        g.ground = i.holds(CLIP)
+        if i.holds(SIZE) {
+            g.at = kit.vec3(i.now.look_x, 0.0, i.now.look_y)
+            g.one = kit.actor("figure.glb", i.now.wheel, g.at)
+            g.one.front = front(i.now.point_x)
+            g.one.fade = 0.0
+        }
+        if i.holds(CLIP) { g.one.stay("${i.now.point_x.to_u32()}", i.now.point_y) }
+        g.one.step(g.at, kit.vec3(0.0, 0.0, -1.0))
+    }
+    fn draw(g: Play, mut p: kit.Picture) {
+        p.sky = kit.rgb(0x8FA3B5)
+        p.horizon = kit.rgb(0xAEBBC6)
+        p.clouds = 0.0
+        p.sun = kit.vec3(-0.45, 0.8, -0.6)
+        p.shade = 0.6
+        // under a clip, for one has to see which foot is down
+        if g.ground { p.box(kit.vec3(0.0, -0.05, 0.0), kit.vec3(4000.0, 0.1, 4000.0), kit.rgb(0x7E8A78)) ; p.sun = kit.vec3(0.6, 0.8, -0.45) }
+        if !g.hidden { p.actor(g.one) }
+    }
+    fn state(_g: Play) -> kit.State { .Playing }
+    fn numbers(_g: Play, mut _n: kit.Numbers) {}
+    fn auto(_g: Play) -> Option<kit.Moves> { .None }
+}

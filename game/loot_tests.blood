@@ -1,0 +1,330 @@
+/// The rules of what he finds, wears, learns, loses and keeps.
+namespace game
+
+fn at_stone(k: u64) -> Play {
+    let g = begins(4, 0)
+    g.begun = true
+    g.state = .Playing
+    g.hero.at = g.ground.free(world.hearths()[k].plus(kit.vec3(0.0, 0.0, -1.2)), HERO_WIDE)
+    g.eye.jump_to(g.hero.at)
+    g
+}
+/// The arrow on a field of the bag, and a button for one step.
+fn clicks(mut g: Play, at: (f32, f32), button: u32) {
+    let s = kit.Sound.new(kit.about("test"))
+    let there = kit.Moves { held: kit.holding([button]), point_x: at.0 / 50.0, point_y: -at.1 / 50.0 }
+    Play.step(mut g, kit.Input { now: there, before: 0 }, mut s)
+    Play.step(mut g, kit.Input { now: kit.Moves { held: 0, ..there }, before: there.held }, mut s)
+}
+
+test "all that can be found has a name, a use and a place, and no two gold pieces are alike" {
+    let r = kit.dice(1, "test")
+    let seen: [u32; 3] = [0, 0, 0]
+    for n in 0..2000u32 {
+        let i = found(mut r, 1 + n % 5, 0)
+        seen[i.quality.to_u64()] += 1
+        assert i.kind < KINDS && i.called().len() > 3 && i.lines().len() > 0 && i.worth() > 0.0 && i.melts() > 0
+        assert i.quality != 1 || i.one > 0 && i.one != i.two
+        assert i.quality != 2 || gold_kind(i.name) == i.kind
+    }
+    assert seen[0] > 1100 && seen[1] > 450 && seen[2] > 50 && seen[2] < 160
+    for a in 1..9u32 { for b in 1..a { assert gold_name(a) != gold_name(b) && gold_rule(a) != gold_rule(b) } }
+}
+test "the two plain axes of the beginning change nothing, and every worn piece does" {
+    let g = Goods.new()
+    assert g.might() == Might {}
+    for kind in 0..KINDS {
+        let h = g.clone()
+        h.bag[3] = .Some(Item { kind, level: 3 })
+        assert h.wears(3) && h.might() != Might {}
+        assert h.bag[3].is_some() == (kind == 0)
+    }
+}
+test "levels come at their numbers, give one point each, and end at the eighth" {
+    let g = Goods.new()
+    for n in 0..200u32 { let _ = g.learns(7) }
+    assert g.level() == TOP && g.points == TOP - 1 && g.on_the_way() == 1.0
+    for n in 0..20u64 { let _ = g.spends(n % 3) }
+    assert g.points == 0 && g.ranks[0] + g.ranks[1] + g.ranks[2] == TOP - 1 && g.ranks[0] <= MOST_RANK
+    assert !g.spends(0) && !g.spends(9)
+}
+test "a full bag takes nothing more, and no axe is ever taken out of a hand" {
+    let g = Goods.new()
+    for _ in 0..BAG { assert g.takes(Item { kind: 0 }) }
+    assert g.is_full() && !g.takes(Item { kind: 0 })
+    assert !g.takes_off(0) && !g.takes_off(1) && g.worn[0].is_some()
+    // but what is worn nowhere yet goes straight on
+    assert g.takes(Item { kind: 5 }) && g.worn[6].is_some() && !g.takes_off(6)
+}
+test "melting gives amber, amber makes an axe better, five times and no more" {
+    let g = Goods.new()
+    assert !g.betters(0)
+    for _ in 0..5u32 { let _ = g.takes(gold(NOTCH, 5)) }
+    for k in 0..5u64 { assert g.melts(k) && !g.melts(k) }
+    let had = g.amber
+    assert had == 150
+    g.amber = 1000
+    for _ in 0..BETTER { assert g.betters(1) }
+    assert !g.betters(1) && !g.betters(2) && g.might().harm > 1.24
+}
+test "a dead one leaves things, he walks over them and has them, and the first find is blue" {
+    let g = at_stone(0)
+    let (many, first): (u32, bool) = (0, true)
+    for k in 0..g.foes.len() {
+        if g.foes[k].pack < 3 || g.foes[k].pack > 6 { continue }
+        let f = g.foes[k].clone()
+        f.at = g.hero.at.plus(kit.vec3(1.0, 0.0, -2.0))
+        leaves_behind(mut g, f)
+        g.foes[k].begin(.Dead)
+        many += 1
+        if first { for d in g.drops { if d.item is .Some(i) { assert i.quality >= 1 ; first = false } } }
+    }
+    for k in 0..10u32 { let f = g.foes[0].clone() ; f.at = g.hero.at ; f.number = 900 + k ; leaves_behind(mut g, f) }
+    assert !first && g.finds > 0 && g.drops.len() > 5 && g.goods.level() > 2 && g.hero.health == g.hero.might.health
+    let (lay, had) = (g.drops.len(), g.goods.amber)
+    for _ in 0..12u32 { for d in g.drops.clone() { g.hero.at = d.at ; after(mut g, 4, []) } }
+    assert g.drops.is_empty() && lay > 5 && g.goods.amber > had
+}
+test "what he throws away isn't taken up again at once, but when he comes back" {
+    let g = at_stone(0)
+    g.hero.at = kit.vec3(0.0, 0.0, 0.0)
+    for k in 0..g.foes.len() { g.foes[k].begin(.Dead) }
+    for _ in 0..2u32 { let _ = g.goods.takes(Item { kind: 0, level: 2 }) }
+    after(mut g, 1, [OPENS])
+    assert g.bag_open
+    clicks(mut g, bag_at(1), WHIRL)
+    assert g.goods.bag[1].is_none() && g.drops.len() == 1
+    after(mut g, 1, [])
+    after(mut g, 1, [OPENS])
+    after(mut g, 90, [])
+    assert !g.bag_open && g.drops.len() == 1
+    let back = g.hero.at
+    g.hero.at = back.plus(kit.vec3(4.0, 0.0, 0.0))
+    after(mut g, 3, [])
+    g.hero.at = back
+    after(mut g, 3, [])
+    assert g.drops.is_empty() && g.goods.bag[1].is_some()
+}
+test "all stands still while the bag is open, and what is clicked there is no blow" {
+    let g = at_stone(0)
+    g.goods.points = 1
+    g.goods.learned = 40
+    let _ = g.goods.takes(Item { kind: 1, level: 3 })
+    let _ = g.goods.takes(Item { kind: 1, quality: 1, level: 5, one: HEALTH })
+    renew(mut g)
+    after(mut g, 1, [OPENS])
+    let (clock, most) = (g.clock, g.hero.might.health)
+    let (x, y) = line_at(1)
+    clicks(mut g, (x + PLUS, y), STRIKE)
+    clicks(mut g, bag_at(0), STRIKE)
+    assert g.stood && g.clock == clock && g.goods.ranks[1] == 1 && g.goods.points == 0 && g.hero.might.rank(1) == 1.0
+    assert g.hero.might.health > most + 10.0 && g.goods.bag[0].is_some()
+    clicks(mut g, worn_at(2), STRIKE)
+    assert g.goods.worn[2].is_none() && g.hero.health <= g.hero.might.health
+    assert g.hero.act == .Free
+}
+test "beside a burning stone the right button melts, and all fields lie apart" {
+    let g = at_stone(0)
+    after(mut g, 2, [])
+    let _ = g.goods.takes(Item { kind: 0, level: 2 })
+    after(mut g, 1, [OPENS])
+    clicks(mut g, bag_at(0), WHIRL)
+    assert g.goods.bag[0].is_none() && g.goods.amber == 5 && g.drops.is_empty()
+    for k in 0..WORN { let (x, y) = worn_at(k) ; assert spot_at(x, y) == .Worn(k) }
+    for k in 0..BAG { let (x, y) = bag_at(k) ; assert spot_at(x, y) == .Bag(k) }
+    for k in 0..3u64 { let (x, y) = line_at(k) ; assert spot_at(x + PLUS, y) == .Line(k) }
+    assert spot_at(300.0, 0.0) == .None
+}
+test "each chest opens once, and the two deepest hold gold pieces he hasn't got" {
+    let g = at_stone(0)
+    for k in 0..g.foes.len() { g.foes[k].begin(.Dead) }
+    for n in 0..4u64 {
+        g.drops = []
+        g.hero.at = g.ground.free(world.chests()[n].plus(kit.vec3(0.0, 0.0, 1.2)), HERO_WIDE)
+        after(mut g, 1, [])
+        assert g.opened[n]
+        let best: u32 = 0
+        for d in g.drops { if d.item is .Some(i) { best = std.num.max(best, i.quality) } }
+        assert if n < 2 { best >= 1 } else { best == 2 }
+        let many = g.drops.len()
+        for d in g.drops { assert !g.ground.leaves(world.chests()[n], d.at) }
+        after(mut g, 5, [])
+        assert many == 5 && g.drops.len() == 5
+    }
+}
+test "who falls loses a third of the amber, finds it where he fell, and only the last time counts" {
+    let g = at_stone(0)
+    after(mut g, 2, [])
+    g.goods.amber = 100
+    g.hero.at = kit.vec3(-4.0, 0.0, 0.0)
+    g.hero.health = 1.0
+    let _ = bitten(mut g, 50.0, kit.vec3(-3.0, 0.0, 0.0))
+    after(mut g, 110, [])
+    assert g.state == .Lost && g.goods.amber == 67 && g.drops.len() == 1 && g.drops[0].amber == 33
+    let place = g.drops[0].at
+    after(mut g, 61, [])
+    after(mut g, 1, [STRIKE])
+    after(mut g, 1, [])
+    assert g.state == .Playing && g.hero.health == g.hero.might.health && g.goods.amber == 67
+    // again, elsewhere: the first heap is gone
+    g.hero.at = kit.vec3(6.0, 0.0, 2.0)
+    g.hero.guard = 0
+    g.hero.health = 1.0
+    let _ = bitten(mut g, 50.0, kit.vec3(7.0, 0.0, 2.0))
+    // the bite itself holds everything for a few steps
+    after(mut g, 10, [])
+    assert g.drops.len() == 1 && g.drops[0].amber == 22 && g.drops[0].at.far_from(place) > 5.0 && g.goods.amber == 45
+}
+test "what is kept at a stone comes back the same, and nothing odd does harm" {
+    let g = at_stone(1)
+    for k in 0..12u64 { g.foes[k].begin(.Dead) }
+    let r = kit.dice(3, "test")
+    for n in 0..14u32 { let _ = g.goods.takes(found(mut r, 1 + n % 5, 0)) }
+    let _ = g.goods.learns(300)
+    let _ = g.goods.spends(0)
+    g.goods.amber = 91
+    g.opened[1] = true
+    g.bowls[5] = true
+    after(mut g, 2, [])
+    let text = Play.save(g)
+    assert text.len() > 60 && g.lit[1]
+    let h = begins(4, 0)
+    Play.load(mut h, text)
+    assert h.goes_on && h.goods.amber == 91 && h.goods.might() == g.goods.might() && h.hero.at.far_from(world.hearths()[1]) < 2.2
+    assert h.opened[1] && !h.opened[0] && h.bowls[5] && h.lit[1] && h.goods.ranks[0] == 1 && Play.save(h) == text
+    for k in 0..h.foes.len() { assert (h.foes[k].act == .Dead) == (k < 12) }
+    // cut off, longer, with a letter in it, from another version, or of nothing: he begins at the beginning
+    let begun = begins(4, 0)
+    for bad in [first_of(text, text.len() / 2), "${text} 3", "x${text}", "2${text}", "", " ", "1", "1 9 9 9 9 9 9 9 99999999999999999999"] {
+        let b = begins(4, 0)
+        Play.load(mut b, bad)
+        assert !b.goes_on && b.goods.amber == 0 && b.hero.at == begun.hero.at && Play.save(b) == ""
+    }
+}
+test "each gold piece does what it says" {
+    // the third blow all round: one that stands behind him
+    for has in [false, true] {
+        let g = alone()
+        if has { g.goods.worn[0] = .Some(gold(NOTCH, 1)) ; renew(mut g) }
+        g.hero.way = kit.RIGHT
+        let k = beside(mut g, .Thrower, -1.4, 0.0, .Hurt)
+        g.foes[k].health = 500.0
+        lands_on(mut g, blow(2), 2)
+        assert (g.hits == 1) == has
+    }
+    let g = alone()
+    g.hero.might = Might { gold: 1 << HIDE }
+    g.hero.health = 30.0
+    let _ = g.hero.hurt(10.0, kit.Vec3 {})
+    assert g.hero.health == 25.0
+    assert Hero.axe_far(with_gold(HOMING)) == 2 * AXE_FAR && Hero.axe_far(with_gold(ROOT)) == AXE_FAR
+    // half the rage for the same whirl
+    let left: Vec<f32> = []
+    for name in [0u32, ROOT] {
+        let w = alone()
+        w.hero.might = Might { gold: 1u32 << name }
+        w.hero.rage = 80.0
+        after(mut w, 60, [WHIRL])
+        left.push(80.0 - w.hero.rage)
+    }
+    assert left[0] > 15.0 && (left[1] * 2.0 - left[0]).abs() < 1.0
+    // after a roll he is stronger, and a kill heals
+    let w = alone()
+    w.hero.might = Might { gold: 1 << WOLF, life: 4.0 }
+    after(mut w, 34, [DODGE])
+    assert w.hero.strong > 90
+    w.hero.health = 50.0
+    let k = beside(mut w, .Hound, 1.2, 0.0, .Circles)
+    w.foes[k].health = 1.0
+    w.hero.way = kit.RIGHT
+    lands_on(mut w, blow(0), 0)
+    assert w.kills == 1 && w.hero.health == 54.0
+    assert w.drops.is_empty()
+}
+fn first_of(text: str, n: u64) -> str { let (out, k): (str, u64) = ("", 0) ; for c in text.chars() { if k < n { std.text.push_scalar(mut out, c) } ; k += 1 } ; out }
+fn with_gold(name: u32) -> Hero { let h = hero_at(kit.Vec3 {}) ; h.might = Might { gold: 1u32 << name } ; h }
+test "what lies on the ground is kept with the chests it came out of, and gold never makes room" {
+    let g = at_stone(3)
+    for k in 0..g.foes.len() { g.foes[k].begin(.Dead) }
+    after(mut g, 2, [])
+    for n in 0..20u32 { let _ = g.goods.takes(Item { kind: n % 7, level: 1 }) }
+    for _ in 0..12u32 { let _ = g.goods.takes(Item { kind: 1, level: 1 }) }
+    assert g.goods.is_full()
+    for n in 0..90u32 { throws_down(mut g, kit.vec3(20.0, 0.0, 0.0), .Some(if n % 10 == 0 { gold(1 + n / 10 % 8, 3) } else { Item { kind: n % 7, level: 2 } }), 0, n.to_f32(), 2.0) }
+    assert g.drops.len() == MOST_DROPS
+    g.goods.amber = 0
+    g.drops[0] = Drop { at: kit.vec3(20.0, 0.0, 0.0), from: kit.Vec3 {}, amber: 7, when: 0 }
+    throws_down(mut g, kit.vec3(20.0, 0.0, 0.0), .Some(gold(HEART, 3)), 0, 0.0, 1.0)
+    // the lump had to go, and is his
+    assert g.goods.amber == 7
+    let golden: u32 = 0
+    for d in g.drops { if d.item is .Some(i) { if i.quality == 2 { golden += 1 } } }
+    assert golden >= 9
+    keeps(mut g)
+    let h = begins(4, 0)
+    Play.load(mut h, g.saved.clone())
+    assert h.goes_on && h.drops.len() == g.drops.len() && Play.save(h) == g.saved
+    for k in 0..h.drops.len() { assert h.drops[k].item == g.drops[k].item && h.drops[k].amber == g.drops[k].amber && h.drops[k].at.far_from(g.drops[k].at) < 0.1 }
+    // and it lies there still: nothing is heard to fall
+    after(mut h, 3, [])
+    assert h.drops.len() == g.drops.len() && !h.heard.drop && !h.heard.gold
+}
+test "a fall is kept at once, and beginning anew throws away what was kept" {
+    let g = at_stone(0)
+    after(mut g, 2, [])
+    g.goods.amber = 90
+    g.goods.learned = 60
+    g.goods.points = g.goods.level() - 1
+    keeps(mut g)
+    let before = g.saved.clone()
+    g.hero.health = 1.0
+    let _ = bitten(mut g, 50.0, g.hero.at.plus(kit.RIGHT))
+    after(mut g, 20, [])
+    assert g.saved != before
+    let h = begins(4, 0)
+    Play.load(mut h, g.saved.clone())
+    assert h.goods.amber == 60 && h.drops.len() == 1 && h.drops[0].grave && h.drops[0].amber == 30
+    // R only asks; what was kept goes with the second button
+    after(mut h, 1, [RESTART])
+    assert h.asks && h.goods.amber == 60 && h.saved == g.saved
+    after(mut h, 40, [])
+    after(mut h, 1, [BACK])
+    after(mut h, 1, [BEGIN])
+    assert h.goods.amber == 0 && h.goods.level() == 1 && h.drops.is_empty() && h.saved != g.saved && h.saved.len() > 0
+    let n = begins(4, 0)
+    Play.load(mut n, h.saved.clone())
+    assert !n.goes_on && n.goods.learned == 0 && n.goods.amber == 0 && n.goods.might() == Might {} && n.hero.at.far_from(begins(4, 0).hero.at) < 0.01
+}
+test "who has won fills the wood again with R and keeps what he has, and loading a won game shows the end again" {
+    let g = at_stone(0)
+    g.goods.amber = 44
+    for k in 0..g.foes.len() { g.foes[k].begin(.Dead) }
+    after(mut g, 440, [])
+    assert g.state == .Won && g.saved.len() > 0
+    let w = begins(4, 0)
+    Play.load(mut w, g.saved.clone())
+    after(mut w, 1, [BEGIN])
+    after(mut w, 110, [])
+    assert w.state == .Won && w.goods.amber == 44
+    after(mut g, 1, [RESTART])
+    assert g.state == .Playing && g.goods.amber == 44 && g.foes[0].act != .Dead
+    let h = begins(4, 0)
+    Play.load(mut h, g.saved.clone())
+    assert h.goods.amber == 44 && h.foes[0].act != .Dead
+}
+test "a button that is still down when the bag closes strikes nobody and whirls nowhere" {
+    for b in [STRIKE, WHIRL] {
+        let g = alone()
+        g.hero.rage = 80.0
+        g.hero.keys = 0
+        let s = kit.Sound.new(kit.about("test"))
+        g.bag_open = true
+        let (down, both) = (kit.holding([b]), kit.holding([b, OPENS]))
+        for (now, before) in [(down, 0u32), (both, down), (down, both), (down, down), (down, down)] { Play.step(mut g, kit.Input { now: kit.Moves { held: now, point_x: 0.9 }, before }, mut s) }
+        assert !g.bag_open && g.hero.act == .Free && g.hero.next.is_none() && g.hero.goal.is_none() && g.hero.rage > 79.0
+        // let go and pressed anew it counts
+        Play.step(mut g, kit.Input { now: kit.Moves { held: 0 }, before: down }, mut s)
+        after(mut g, 3, [b])
+        assert g.hero.act != .Free
+    }
+}

@@ -1,0 +1,153 @@
+/// The game's own player: goes along the path, fights what comes, rolls out of leaps and splinters, uses his skills. Written plays and the
+/// check use him; he only presses what a person could press.
+namespace game
+
+const PATH: [(f32, f32); 32] = [
+    (-58.0, 4.0), (-53.0, 1.6), (-47.0, -1.4), (-40.0, 0.4), (-36.0, 2.4), (-29.0, 1.0), (-22.0, -0.6), (-14.0, -1.6),
+    (-6.0, 0.6), (3.0, 0.0), (11.0, -0.6), (18.0, 0.0), (25.0, 0.6), (33.0, 2.4), (40.0, 1.6), (48.0, -1.8), (55.0, -1.4),
+    (61.5, -2.5), (65.5, -3.0), (68.5, 0.5), (76.0, -1.5), (84.0, -2.0), (90.0, -4.0), (91.5, -10.5), (91.5, -2.5),
+    (98.5, 2.0), (105.5, 5.2), (107.0, 6.2), (111.5, 5.5), (118.0, 2.5), (123.0, 0.5), (129.0, 0.0)
+]
+
+fn plays_itself(g: Play) -> kit.Moves {
+    if g.state != .Playing { return kit.Moves { held: if g.ticks % 40 == 10 { kit.holding([BEGIN]) } else { 0 } } }
+    let h = g.hero
+    if g.bag_open { return in_bag(g) }
+    // step or roll out of bursting sporebacks and lingering spore clouds
+    for f in g.foes {
+        if f.act == .Bursts && f.at.far_from(h.at) < 3.5 {
+            let away = h.at.minus(f.at).level().unit_or(kit.RIGHT)
+            let act = if h.rest == 0 && f.since > 14 { kit.holding([DODGE]) } else { 0 }
+            return kit.Moves { held: act | towards(steer(g, h.at.plus(away.times(4.0)))) }
+        }
+    }
+    for c in g.clouds {
+        if c.at.far_from(h.at) < c.radius + 0.5 {
+            let away = h.at.minus(c.at).level().unit_or(kit.RIGHT)
+            return kit.Moves { held: towards(steer(g, h.at.plus(away.times(4.0)))) }
+        }
+    }
+    // out of the ring of a heavy blow, out of the way of the Stag, off the roots
+    for f in g.foes {
+        if !f.there() || f.kind != .Troll && f.kind != .Stag { continue }
+        let off = h.at.minus(f.at).level()
+        let side = kit.vec3(-f.way.z, 0.0, f.way.x).times(if off.dot(kit.vec3(-f.way.z, 0.0, f.way.x)) >= 0.0 { 1.0f32 } else { -1.0 })
+        if f.act == .Slams {
+            let (ahead, wide, falls) = ring_of(f.kind)
+            let middle = f.at.plus(f.way.times(ahead))
+            if f.since < falls && f.since > 14 && h.at.far_from(middle) < wide + 0.3 {
+                // behind it is the best place
+                let away = if f.kind == .Troll { side.minus(f.way.times(0.8)).unit() } else { h.at.minus(middle).level().unit_or(side) }
+                return kit.Moves { held: (if f.since > falls - 22 && h.rest == 0 { kit.holding([DODGE]) } else { 0 }) | towards(steer(g, h.at.plus(away.times(4.0)))) }
+            }
+        }
+        if (f.act == .Crouches && f.since > 34 || f.act == .Charges) && f.kind == .Stag && off.dot(f.way) > -0.5 && off.dot(side) < 2.2 {
+            return kit.Moves { held: (if f.act == .Charges && off.length() < 6.0 && h.rest == 0 { kit.holding([DODGE]) } else { 0 }) | towards(steer(g, h.at.plus(side.times(4.0)))) }
+        }
+    }
+    for r in g.roots { if g.clock < r.when + COMES_UP && r.at.far_from(h.at) < ROOT_WIDE + 0.5 { return kit.Moves { held: (if g.clock > r.when + 34 && h.rest == 0 { kit.holding([DODGE]) } else { 0 }) | towards(steer(g, h.at.plus(h.at.minus(r.at).level().unit_or(kit.RIGHT).times(3.0)))) } } }
+    // splinters that will meet him, and leaps
+    for s in g.shots {
+        let to = h.at.minus(s.at).level()
+        if s.stuck == 0 && to.length() < 3.4 && to.unit().dot(s.go.level().unit()) > 0.96 && h.rest == 0 { return kit.Moves { held: kit.holding([DODGE]) | towards(kit.vec3(-to.z, 0.0, to.x).unit()) } }
+    }
+    let (near, best, crowd): (Option<Foe>, f32, u32) = (.None, 1.0e9, 0)
+    for f in g.foes {
+        if !f.there() || !f.awake() { continue }
+        let to = f.at.minus(h.at).level()
+        let far = to.length() - f.wide()
+        if far < 2.2 { crowd += 1 }
+        if (f.act == .Crouches && f.since > 26 || f.act == .Leaps && f.since < 9) && far < 4.6 && h.rest == 0 && h.act != .Roll && h.act != .Whirl { return kit.Moves { held: kit.holding([DODGE]) | towards(kit.vec3(-to.z, 0.0, to.x).unit()) } }
+        let worth = far + (if f.act == .Lies { -2.0f32 } else if f.kind == .Thrower { 1.5 } else { 0.0 })
+        if worth < best && far < 15.0 { best = worth ; near = .Some(f.clone()) }
+    }
+    if h.health < 45.0 && h.sips > 0 && best > 2.6 && h.act == .Free { return kit.Moves { held: if g.ticks % 6 < 3 { kit.holding([DRINK]) } else { 0 } } }
+    let .Some(f) = near else {
+        // nobody is after him: he sees to his things, and takes what lies about
+        if h.act == .Free && (g.goods.points > 0 || g.better().is_some()) && g.ticks % 30 < 3 { return kit.Moves { held: kit.holding([OPENS]) } }
+        // not further than a dozen metres on foot, so that he never turns round halfway
+        for d in g.drops {
+            if d.left || g.clock < d.when + FALLS || (d.item.is_some() && g.goods.is_full()) || d.at.far_from(h.at) > 8.0 { continue }
+            if walks(g, d.at, 12.0) is .Some(m) { return m }
+        }
+        let boxes = world.chests()
+        for k in 0..boxes.len() { if !g.opened[k] && boxes[k].far_from(h.at) < 11.0 { if walks(g, boxes[k].plus(kit.vec3(0.0, 0.0, 1.3)), 15.0) is .Some(m) { return m } } }
+        let fires = world.bowls()
+        for k in 0..fires.len() { if !g.bowls[k] && fires[k].far_from(h.at) < 9.0 { if walks(g, fires[k].plus(kit.vec3(0.0, 0.0, -1.6)), 14.0) is .Some(m) { return m } } }
+        // on along the path; detour into the side chamber while its pack still sleeps
+        let side_left = g.foes.any { x => x.pack == 9 && x.act != .Dead }
+        let next = PATH.len() - 1
+        if h.at.x > 87.0 && h.at.x < 96.0 && side_left && h.at.z > -9.0 {
+            return kit.Moves { held: towards(steer(g, kit.vec3(91.5, 0.0, -10.5))) }
+        }
+        for k in 0..PATH.len() {
+            let (x, z) = PATH[k]
+            if k == 23 && !side_left { continue }
+            if x > h.at.x + 0.8 || (k == 24 && h.at.z < -4.0 && !side_left) { next = k ; break }
+        }
+        let (x, z) = PATH[next]
+        return walks(g, kit.vec3(x, 0.0, z), 100.0) ?? kit.Moves { held: towards(steer(g, kit.vec3(x, 0.0, z))) }
+    }
+    let to = f.at.minus(h.at).level()
+    let arrow = pointed(g, f.at)
+    let press = g.ticks % 6 < 3
+    if h.act == .Whirl { return kit.Moves { held: if crowd > 0 { kit.holding([WHIRL]) } else { 0 }, ..arrow } }
+    if crowd >= 3 && h.rage > 35.0 { return kit.Moves { held: kit.holding([WHIRL]), ..arrow } }
+    if f.kind == .Thrower && to.length() > 3.4 && to.length() < 6.6 && h.rage >= LEAP_COSTS && press { return kit.Moves { held: kit.holding([LEAP]), ..arrow } }
+    if (f.kind == .Thrower || f.kind == .Sporeback) && to.length() > 2.8 && to.length() < 7.0 && h.axe.is_none() && h.act == .Free && press { return kit.Moves { held: kit.holding([THROW]), ..arrow } }
+    if to.length() < 2.2 + f.wide() { return kit.Moves { held: if press { kit.holding([STRIKE]) } else { 0 }, ..arrow } }
+    // hounds that circle come by themselves
+    if f.kind == .Hound && f.act != .Lies && to.length() < 3.4 && crowd == 0 && g.ticks % 200 < 60 { return arrow }
+    kit.Moves { held: towards(steer(g, f.at)), ..arrow }
+}
+/// Something in the bag that is worth more than what he wears there.
+fn Play.better(g: Play) -> Option<u64> {
+    for k in 0..BAG { if g.goods.bag[k] is .Some(i) { let worn = if g.goods.worn[g.goods.place_for(i)] is .Some(w) { w.worth() } else { -1.0f32 } ; if i.worth() > worn + 0.01 { return .Some(k) } } }
+    .None
+}
+fn on_field(at: (f32, f32), button: u32, press: bool) -> kit.Moves { kit.Moves { held: if press { kit.holding([button]) } else { 0 }, point_x: at.0 / 50.0, point_y: -at.1 / 50.0 } }
+/// He spends his points in turn, wears what is better, throws away the least when all is full, and closes the bag.
+fn in_bag(g: Play) -> kit.Moves {
+    let press = g.ticks % 8 < 2
+    if g.goods.points > 0 {
+        let least: u64 = 0
+        for k in 0..3u64 { if g.goods.ranks[k] < g.goods.ranks[least] { least = k } }
+        let (x, y) = line_at(least)
+        return on_field((x + PLUS, y), STRIKE, press)
+    }
+    if g.better() is .Some(k) { return on_field(bag_at(k), STRIKE, press) }
+    if g.goods.is_full() {
+        let (least, worth): (u64, f32) = (0, 1.0e9)
+        for k in 0..BAG { if g.goods.bag[k] is .Some(i) { if i.worth() < worth { worth = i.worth() ; least = k } } }
+        return on_field(bag_at(least), WHIRL, press)
+    }
+    kit.Moves { held: if press { kit.holding([OPENS]) } else { 0 } }
+}
+/// On foot to a place by the map of ways, if it isn't further than `most` metres.
+fn walks(g: Play, goal: kit.Vec3, most: f32) -> Option<kit.Moves> {
+    let goal = g.ground.free(goal, HERO_WIDE)
+    let w = g.ways.clone()
+    w.count(goal)
+    // he may stand in a cell that is too narrow to be on the map: then whatever lies beside it counts
+    let least = w.metres(g.hero.at)
+    for dx in [-0.5f32, 0.0, 0.5] { for dz in [-0.5f32, 0.0, 0.5] { least = least.min(w.metres(g.hero.at.plus(kit.vec3(dx, 0.0, dz)))) } }
+    if least > most + 1.0 { return .None }
+    .Some(kit.Moves { held: towards(w.way(g.ground, g.hero.at, goal, HERO_WIDE + 0.1)) })
+}
+/// Round trunks: the nearest free way to the left or right of the straight one.
+fn steer(g: Play, goal: kit.Vec3) -> kit.Vec3 {
+    let to = goal.minus(g.hero.at).level()
+    for turn in [0.0f32, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1] {
+        let way = to.unit().turned(turn)
+        if g.ground.straight(g.hero.at, g.hero.at.plus(way.times(to.length().min(1.6))), HERO_WIDE + 0.06) { return way }
+    }
+    to.unit()
+}
+fn towards(way: kit.Vec3) -> u32 {
+    (if way.x < -0.38 { kit.holding([LEFT]) } else if way.x > 0.38 { kit.holding([RIGHT]) } else { 0 }) | (if way.z < -0.38 { kit.holding([AHEAD]) } else if way.z > 0.38 { kit.holding([BACK]) } else { 0 })
+}
+/// Where the arrow has to be to point at this place.
+fn pointed(g: Play, place: kit.Vec3) -> kit.Moves {
+    let .Some((x, y)) = g.eye.now.shows(place, 1.0) else { return kit.Moves {} }
+    kit.Moves { point_x: x, point_y: y }
+}

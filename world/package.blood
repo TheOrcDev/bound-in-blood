@@ -1,0 +1,5 @@
+Package {
+    name: "world"
+    caps: []
+    deps: [Dep { name: "kit" }]
+}

@@ -1,0 +1,6 @@
+# The Lamp Eater goes for a fire bowl of the first hall.
+seed 1007
+level medium
+hold begin 1
+wait 40
+expect alive = 1

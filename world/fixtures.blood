@@ -1,0 +1,84 @@
+namespace world
+
+fn state(values:Vec<bool>,i:u64,fallback:bool) -> bool {
+    if i < values.len() { values[i] } else { fallback }
+}
+fn fixtures(mut p:kit.Picture,v:View) {
+    let hoards = chests()
+    for i in 0..hoards.len() {
+        let q = hoards[i]
+        if !seen(v,q,2.1) { continue }
+        let open = state(v.chests,i,false)
+        let a = kit.turn_about(kit.UP,if i%2==1 { -0.42 } else { 0.41 })
+        p.add(kit.Thing {shape:.Model(v.models+24),at:q,turn:a})
+        let tilt = kit.turn_about(kit.RIGHT,if open { -1.86 } else { 0.0 })
+        p.add(kit.Thing {shape:.Model(v.models+25),at:q.plus(a.apply(kit.vec3(0.0,0.539,-0.365))),turn:tilt.then(a)})
+    }
+    let stones = hearths()
+    for i in 0..stones.len() {
+        let q = stones[i]
+        if !seen(v,q,1.9) { continue }
+        p.add(kit.Thing {shape:.Model(v.models+23),at:q})
+        let awake = state(v.hearths,i,false)
+        for j in 0..14u32 {
+            let t = j.to_f32()*2.38
+            let at = q.plus(kit.vec3(t.cos()*0.016*j.to_f32(),1.11,t.sin()*0.016*j.to_f32()))
+            p.sprites.push(kit.Sprite {at,tail:at.plus(kit.UP.times(0.025+0.023*(t+p.time*5.0).sin())),size:0.053+0.016*t.sin(),color:kit.rgb(0xFF641E),bright:if awake { 2.4 } else { 0.84 }})
+        }
+        // The small pilot fire remains visible between the logs.
+        for j in 0..6u32 {
+            let a = j.to_f32()*2.38
+            let foot = q.plus(kit.vec3(a.cos()*0.13,1.10,a.sin()*0.13))
+            let t = p.time*5.7+a
+            let tip = foot.plus(kit.vec3(0.055*t.cos(),0.113+0.062*t.sin(),0.037*t.cos()))
+            p.sprites.push(kit.Sprite { at:tip,tail:foot,size:0.11,color:kit.rgb(0xFF8F27),bright:0.75,fade:0.46 })
+        }
+        p.stream(i,"hearth smoke",q.plus(kit.UP.times(1.34)),kit.Burst {look:.Smoke,count:4,life:1.55,speed:0.29,size:0.36,bright:0.31,color:kit.rgb(0x92877A),falls:-0.11,spread:0.24})
+        p.stream(i,"hearth sparks",q.plus(kit.UP.times(1.14)),kit.Burst {count:6,life:0.71,speed:0.72,size:0.018,bright:1.85,color:kit.rgb(0xFFB05B),falls:-0.36,spread:0.31})
+        if awake { embers(mut p,q.plus(kit.UP.times(1.11)),i,0.53) }
+    }
+    let fires = bowls()
+    for i in 0..fires.len() {
+        let q = fires[i]
+        if !seen(v,q,1.9) { continue }
+        p.add(kit.Thing {shape:.Model(v.models+22),at:q})
+        if state(v.bowls,i,true) { embers(mut p,q.plus(kit.UP.times(0.65)),i,1.0) }
+    }
+}
+// Only sprites so the hot parts never allocate automatic lamps.
+fn embers(mut p:kit.Picture,q:kit.Vec3,id:u64,w:f32) {
+    for j in 0..18u32 {
+        let a = j.to_f32()*2.38
+        let t = p.time*7.0+a
+        let foot = q.plus(spot(a.sin(),a.cos()).times(0.011*j.to_f32()*w))
+        let top = foot.plus(kit.vec3(0.07*t.cos(),0.42+0.18*t.sin()-0.012*j.to_f32(),0.06*(t*1.14).sin()).times(w))
+        p.sprites.push(kit.Sprite {at:top,tail:foot,size:w*(0.14+0.054*t.sin()),color:kit.rgb(0xFF711C),bright:1.75,fade:0.75})
+    }
+    p.stream(id,"flying ash",q,kit.Burst {count:13,life:0.88,speed:1.26*w,size:0.028,bright:2.9,color:kit.rgb(0xFFAE51),falls:-0.4,spread:0.4})
+    p.stream(id,"brazier smoke",q.plus(kit.UP.times(w*0.43)),kit.Burst {look:.Smoke,count:4,life:1.7,speed:0.62*w,size:0.38,bright:0.24,color:kit.rgb(0x5C4E44),falls:-0.16,spread:0.39})
+}
+fn lamps(mut p:kit.Picture,v:View) {
+    let fires = bowls()
+    let nearest:Vec<(f32,u64)> = []
+    // The camera sees further behind the hero than in the foreground.
+    let centre = v.hero.plus(spot(0.0,-1.4))
+    for i in 0..fires.len() {
+        if !state(v.bowls,i,true) { continue }
+        let d = fires[i].far_from(centre)
+        if d < 11.0 { nearest.push((d,i)) }
+    }
+    nearest.sort_by { (a:(f32,u64),b:(f32,u64)) -> std.Ordering =>
+        if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal }
+    }
+    // Ease to zero before a fourth fire takes a slot. Use the same
+    // threshold for all three so a change in rank cannot jump in intensity.
+    let fourth = if nearest.len()>3 { nearest[3].0 } else { 11.0f32 }
+    for i in 0..std.num.min(3u64,nearest.len()) {
+        let (d,k) = nearest[i]
+        let t = v.time*8.6+k.to_f32()*2.3
+        let fade = ((11.0-d)/2.0).min((fourth-d)/1.25).clamp(0.0,1.0)
+        let level = (1.0+0.054*t.sin()+0.044*(t*1.87).sin())*fade*fade*(3.0-2.0*fade)
+        if level<=0.0 { continue }
+        p.lamp(fires[k].plus(kit.UP.times(1.1)),kit.rgb(0xFF9648),7.8,1.44*level)
+    }
+}

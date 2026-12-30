@@ -1,0 +1,186 @@
+/// Blood, bark and bone: what flies from a hit, and what stays on the ground. Only for the picture, but kept with the game so that it is the same each time.
+namespace game
+
+/// One hit, as long as something of it still flies. `power` 1 a light blow, 2 the heavy one.
+@derive(Copy)
+struct Splash { at: kit.Vec3, way: kit.Vec3, when: u32, power: f32, number: u32, hero: bool }
+@derive(Copy)
+struct Stain { at: kit.Vec3, size: f32, yaw: f32, kind: u32, when: u32 }
+pub struct Gore { splashes: Vec<Splash>, stains: Vec<Stain>, many: u32 = 0 }
+fn Gore.new() -> Gore { Gore { splashes: [], stains: [] } }
+
+const FLIES: u32 = 70
+const MOST_STAINS: u64 = 90
+const STAINS: u32 = 5
+
+/// Where drop number `n` of a splash lands, how large it is, and how long it flies.
+fn drop_of(s: Splash, n: u32) -> (kit.Vec3, f32, f32) {
+    let r = kit.dice(s.number.to_u64() * 131 + n.to_u64(), "drop")
+    let (side, up, quick, size) = (r.range_f32(-0.75, 0.75), r.range_f32(0.6, 3.4), r.range_f32(0.5, 1.0), r.range_f32(0.010, 0.040))
+    let go = s.way.turned(side).times((2.9 + 2.9 * s.power) * quick).plus(kit.UP.times(up))
+    (go, size, r.unit_f32())
+}
+fn flight(s: Splash, go: kit.Vec3, t: f32) -> kit.Vec3 { s.at.plus(go.times(t)).minus(kit.UP.times(4.9 * t * t)) }
+/// When it is down again.
+fn lands(s: Splash, go: kit.Vec3) -> f32 { (go.y + (go.y * go.y + 19.6 * (s.at.y - 0.02).max(0.0)).sqrt()) / 9.8 }
+
+fn Gore.splash(mut g: Gore, at: kit.Vec3, way: kit.Vec3, power: f32, clock: u32, hero: bool) {
+    let s = Splash { at, way: way.unit_or(kit.RIGHT), when: clock, power, number: g.many, hero }
+    g.many += 1
+    g.splashes.push(s)
+    // what stays: a large stain below, and small ones where the drops come down
+    let r = kit.dice(s.number.to_u64(), "stain")
+    // a second one further on, where the spray comes down
+    g.stain(at.level().plus(s.way.turned(r.range_f32(-0.3, 0.3)).times(r.range_f32(1.0, 1.5) * (0.8 + 0.3 * power))), r.range_f32(0.45, 0.65) * (0.7 + 0.35 * power), kit.yaw_of(s.way) + r.range_f32(-0.4, 0.4), r.below(STAINS.to_u64()).to_u32(), clock + 20)
+    g.stain(at.level().plus(s.way.times(r.range_f32(0.1, 0.4))), r.range_f32(0.75, 1.0) * (0.75 + 0.30 * power), kit.yaw_of(s.way) + r.range_f32(-0.3, 0.3), r.below(STAINS.to_u64()).to_u32(), clock + 5)
+}
+fn Gore.stain(mut g: Gore, at: kit.Vec3, size: f32, yaw: f32, kind: u32, when: u32) {
+    if g.stains.len() >= MOST_STAINS { let _ = g.stains.remove(0) ?? Stain { at, size, yaw, kind, when } }
+    g.stains.push(Stain { at, size, yaw, kind, when })
+}
+fn Gore.step(mut g: Gore, clock: u32) { g.splashes.retain { s => s.when + FLIES > clock } }
+
+/// The outline of a drop: nearly round, with a few slow waves, never pointed.
+fn rim(a: f32, r: f32, wave: [f32; 4]) -> f32 { r * (1.0 + 0.13 * (a * 2.0 + wave[0]).sin() + 0.10 * (a * 3.0 + wave[1]).sin() + 0.06 * (a * 5.0 + wave[2]).sin() + 0.035 * (a * 9.0 + wave[3]).sin()) }
+/// A splash of blood as it lies: a few pools that run into each other, and drops flung out one way, each longer the further it flew. Flat, with a low
+/// rim that catches the light. The largest pool is about 0.6 m across at size 1. Ahead (-z) is the way it was flung.
+fn puddle(kind: u32) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(kind.to_u64() + 11, "puddle")
+    // x, z, across, along, turned
+    let spots: Vec<(f32, f32, f32, f32, f32)> = []
+    for n in 0..5u32 { let k = n.to_f32() ; spots.push((r.range_f32(-0.13, 0.13) * (1.0 + 0.4 * k), 0.10 - 0.13 * k + r.range_f32(-0.05, 0.05), r.range_f32(0.10, 0.17) - 0.012 * k, r.range_f32(0.12, 0.19) - 0.01 * k, r.range_f32(-0.6, 0.6))) }
+    for _ in 0..(22 + kind * 3) {
+        let (a, d) = (r.range_f32(-0.95, 0.95) * r.range_f32(0.35, 1.0), 0.22 + 0.95 * r.unit_f32() * r.range_f32(0.5, 1.0))
+        let size = r.range_f32(0.008, 0.030) * (1.25 - 0.5 * d)
+        spots.push((a.sin() * d, -a.cos() * d, size, size * (1.1 + 1.9 * d * r.unit_f32()), -a))
+    }
+    for (x, z, wide, long, yaw) in spots {
+        let wave: [f32; 4] = [r.range_f32(0.0, 6.28), r.range_f32(0.0, 6.28), r.range_f32(0.0, 6.28), r.range_f32(0.0, 6.28)]
+        let around: u32 = if wide > 0.06 { 26 } else { 9 }
+        let high = 0.007f32.min(wide * 0.22)
+        let middle = m.corner(kit.vec3(x, high, z), kit.UP)
+        let first = middle + 1
+        for ring in 0..2u32 {
+            for k in 0..around {
+                let a = k.to_f32() * std.f32.TAU / around.to_f32()
+                let far = rim(a, 1.0, wave) * (if ring == 0 { 0.80f32 } else { 1.0 })
+                let out = kit.vec3(a.cos() * wide, 0.0, a.sin() * long).times(far).turned(yaw)
+                let _ = m.corner(kit.vec3(x, if ring == 0 { high } else { 0.0 }, z).plus(out), kit.UP.plus(out.unit().times(if ring == 0 { 0.12f32 } else { 0.8 })).unit())
+            }
+        }
+        for k in 0..around {
+            let (a, b) = (first + k, first + (k + 1) % around)
+            m.join(middle, b, a)
+            m.join(a, b, b + around)
+            m.join(a, b + around, a + around)
+        }
+    }
+    m
+}
+/// A splinter of bark, 1 m long, pointed at both ends.
+fn splinter() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let (a, b) = (kit.vec3(0.0, 0.0, -0.5), kit.vec3(0.06, 0.02, 0.5))
+    let ring: [kit.Vec3; 4] = [kit.vec3(-0.14, 0.0, 0.05), kit.vec3(0.0, -0.05, -0.06), kit.vec3(0.15, 0.01, 0.02), kit.vec3(0.01, 0.07, 0.10)]
+    for k in 0..4u64 { let (p, q) = (ring[k], ring[(k + 1) % 4]) ; m.triangle(a, q, p) ; m.triangle(b, p, q) }
+    m
+}
+
+/// A crack in the earth that goes round in a ring of 1 m: torn, now wide, now nearly closed, with short cracks running off it. Flat, it looks up.
+/// `burnt`: the scorched earth on both sides of it, wider and softer in its line.
+fn crack_mesh(burnt: bool) -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let r = kit.dice(91, "crack-ring")
+    let around = 132u32
+    let first: u32 = 0
+    for k in 0..around {
+        let a = k.to_f32() * std.f32.TAU / around.to_f32()
+        // it jumps to and fro like a tear, and the width comes and goes in long waves
+        let wave = 0.5 + 0.5 * (a * 5.0 + 1.3 * (a * 2.0).sin()).sin() * (a * 3.0 + 0.7).cos()
+        let (at, open) = (1.0 + r.range_f32(-0.014, 0.014), (wave - 0.16).max(0.0) * r.range_f32(0.35, 1.0))
+        let wide = if burnt { 0.022 + 0.050 * wave * r.range_f32(0.5, 1.0) } else { 0.0012 + 0.019 * open }
+        let out = kit.vec3(a.cos(), 0.0, a.sin())
+        let c = m.corner(out.times(at - wide), kit.UP)
+        let _ = m.corner(out.times(at + wide), kit.UP)
+        if k == 0 { first = c }
+    }
+    for k in 0..around {
+        let (a, b) = (first + k * 2, first + (k + 1) % around * 2)
+        m.join(a, b, a + 1)
+        m.join(b, b + 1, a + 1)
+    }
+    for _ in 0..22u32 {
+        let a = r.range_f32(0.0, 6.28)
+        let (inward, long) = (r.below(3) > 0, r.range_f32(0.06, 0.20))
+        let (from, bent) = (kit.vec3(a.cos(), 0.0, a.sin()), a + r.range_f32(-0.12, 0.12))
+        let tip = kit.vec3(bent.cos(), 0.0, bent.sin()).times(if inward { 1.0 - long } else { 1.0 + long * 0.7 })
+        let side = kit.vec3(-a.sin(), 0.0, a.cos()).times(r.range_f32(0.004, 0.010) * (if burnt { 1.9f32 } else { 1.0 }))
+        let (p, q, t) = (m.corner(from.minus(side), kit.UP), m.corner(from.plus(side), kit.UP), m.corner(tip, kit.UP))
+        if inward { m.join(p, t, q) } else { m.join(p, q, t) }
+    }
+    m
+}
+/// Own meshes: the puddles, the splinter, the crack, and what is burnt around it.
+fn gore_meshes() -> Vec<kit.Mesh> {
+    let out: Vec<kit.Mesh> = []
+    for k in 0..STAINS { out.push(puddle(k)) }
+    out.push(splinter())
+    out.push(crack_mesh(false))
+    out.push(crack_mesh(true))
+    out
+}
+fn Gore.draw(g: Gore, mut p: kit.Picture, clock: f32, hero: kit.Vec3) {
+    for i in 0..g.stains.len() {
+        let s = g.stains[i]
+        let age = clock - s.when.to_f32()
+        if age < 0.0 || s.at.far_from(hero) > 16.0 { continue }
+        // it runs out for a moment, then it dries: darker and duller
+        let (grown, dry) = (0.55 + 0.45 * (age / 26.0).min(1.0), (age / 1500.0).min(1.0))
+        let size = s.size * grown
+        let old = ((g.stains.len() - i).to_f32() / MOST_STAINS.to_f32() - 0.85).max(0.0) * 6.0
+        p.add(kit.Thing { shape: .Own(s.kind), at: s.at.plus(kit.UP.times(0.044 + 0.00006 * i.to_f32())), size: kit.vec3(size, 1.0, size).times((1.0 - old).max(0.05)), turn: kit.turn_about(kit.UP, s.yaw),
+            color: kit.rgb(0x5A0704).mix(kit.rgb(0x220604), dry), metal: 0.22, rough: 0.27 + 0.45 * dry, casts: false })
+    }
+    for s in g.splashes {
+        let t = (clock - s.when.to_f32() + 1.5) * kit.STEP
+        if t < 0.0 || s.at.far_from(hero) > 16.0 { continue }
+        for n in 0..(46.0 + 34.0 * s.power).to_u32() {
+            let (go, size, k) = drop_of(s, n)
+            // they don't all leave at once, nor equally fast: a spray in arcs, with a few long threads in it and many small round drops
+            let late = k * k * 0.10
+            let own = t - late
+            if own < 0.0 || own > lands(s, go) { continue }
+            let go = go.times(0.45 + 0.75 * ((k * 7.0) - (k * 7.0).floor())).turned((k * 13.0).sin() * 0.45)
+            let (at, was) = (flight(s, go, own), flight(s, go, (own - 0.016).max(0.0)))
+            let way = at.minus(was)
+            if at.y < 0.03 { continue }
+            let thread = if n % 7 == 0 { 1.3f32 } else { 0.35 }
+            p.add(kit.Thing { shape: .Ball, at, size: kit.vec3(size * 0.75, size * 0.75, size * 0.9 + way.length() * thread), turn: facing(way), color: kit.rgb(if k > 0.5 { 0x860C02 } else { 0x5C0800 }), rough: 0.15, casts: false })
+        }
+        // the blow itself: a short white-gold flash, gone in a tenth of a second
+        if t < 0.11 {
+            let k = 1.0 - t / 0.11
+            p.sprite(kit.Sprite { look: .Dust, at: s.at, tail: s.at, size: (0.5 + 0.35 * s.power) * (1.3 - 0.5 * k), color: kit.rgb(if s.hero { 0xE0452A } else { 0xFFD890 }), bright: 1.6 * k, fade: k })
+        }
+        if s.hero { continue }
+        for n in 0..(5.0 + 5.0 * s.power).to_u32() {
+            let (go, size, k) = drop_of(s, n + 100)
+            let end = lands(s, go)
+            let at = flight(s, go.times(0.8), t.min(end))
+            let gone = ((t - end - 0.4) * 5.0).clamp(0.0, 1.0)
+            if gone >= 1.0 { continue }
+            let long = size * 8.0 * (1.0 - gone)
+            let spin = kit.turn_about(kit.vec3(k - 0.5, 0.6, 0.4 - k).unit(), (t.min(end)) * (9.0 + 14.0 * k))
+            p.add(kit.Thing { shape: .Own(STAINS), at: kit.vec3(at.x, at.y.max(0.03), at.z), size: kit.vec3(long, long, long), turn: spin, color: kit.rgb(if n % 3 == 0 { 0xCDB88C } else { 0x4A3424 }), rough: 0.8 })
+        }
+        // sap: a few glowing sparks from the crack
+        p.burst(s.number.to_u64(), "sap", s.at, t, kit.Burst { count: (8.0 + 10.0 * s.power).to_u32(), speed: 3.0 + 2.5 * s.power, life: 0.45, size: 0.028, color: kit.rgb(0xFF9A2A), bright: 5.0, falls: 7.0, way: s.way.plus(kit.UP.times(0.6)), spread: 0.55 })
+        p.burst(s.number.to_u64(), "mist", s.at, t, kit.Burst { look: .Smoke, count: 5, speed: 1.3 * s.power, life: 0.32, size: 0.16 * s.power, color: kit.rgb(0x5A0B08), bright: 0.5, falls: 1.0, way: s.way, spread: 0.6 })
+    }
+}
+/// The turn that brings ahead to this way.
+fn facing(way: kit.Vec3) -> kit.Turn {
+    let u = way.unit_or(kit.AHEAD)
+    kit.turn_about(kit.RIGHT, std.f32.asin(u.y.clamp(-1.0, 1.0))).then(kit.turn_about(kit.UP, kit.yaw_of(u)))
+}

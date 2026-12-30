@@ -1,0 +1,97 @@
+/// Words and bars. Few of them.
+namespace game
+
+fn hud(mut w: kit.Words, g: Play) {
+    let (pale, dim, dark) = (kit.rgb(0xF1E8D6), kit.rgb(0xDDD2B8), kit.rgb(0x0C0E0D))
+    if g.bag_open { bag_shown(mut w, g) ; return }
+    if g.begun {
+        let might = g.hero.might
+        // the badge: his skull, and the level he has reached
+        field(mut w, .TopLeft, 3.0, 3.0, 10.6, 10.6, kit.rgb(BRASS), kit.rgb(0x241712))
+        w.image(.TopLeft, 3.65, 3.65, 9.3, "ui/portrait.webp", 1.0)
+        field(mut w, .TopLeft, 10.2, 10.2, 4.6, 4.4, kit.rgb(BRASS), kit.rgb(DARK))
+        w.text(.TopLeft, if g.goods.level() < 10 { 11.8 } else { 11.2 }, 11.0, 2.8, pale, "${g.goods.level()}")
+        // a longer bar for more health, up to two fifths longer
+        let long = 27.0 * (might.health / HERO_HEALTH).clamp(1.0, 1.4)
+        gauge(mut w, 15.2, 3.4, long, 2.5, g.hero.health / might.health, kit.rgb(0x7E1B14), kit.rgb(0xAF3E32))
+        gauge(mut w, 15.2, 6.5, 21.0, 1.6, g.hero.rage / 100.0, kit.rgb(0x98551A), kit.rgb(0xCB9040))
+        w.box(.TopLeft, 15.2, 8.7, 21.0, 0.45, 0.0, kit.rgb(0x0A0908).faded(0.7))
+        if g.goods.on_the_way() > 0.01 { w.box(.TopLeft, 15.2, 8.7, 21.0 * g.goods.on_the_way(), 0.45, 0.0, kit.rgb(0xCDB982)) }
+        w.image(.TopLeft, 16.2, 10.0, 3.4, "ui/amber.webp", 1.0)
+        w.text(.TopLeft, 20.0, 10.4, 2.7, pale, "${g.goods.amber}")
+        if g.goods.points > 0 { w.text(.TopLeft, 27.0, 10.4, 2.7, kit.rgb(0xFFCF7A), if g.goods.points == 1 { "I: a new point" } else { "I: ${g.goods.points} new points" }) }
+        else if g.goods.is_full() { w.text(.TopLeft, 27.0, 10.4, 2.7, kit.rgb(0xE0A080), "I: the bag is full") }
+        skills(mut w, g.hero)
+        if g.note is .Some(n) {
+            let age = g.ticks - n.when
+            if age < 210 {
+                let k = (age.to_f32() / 12.0).min((210 - age).to_f32() / 40.0).clamp(0.0, 1.0)
+                w.text(.Top, 0.0, 19.0, 6.4, kit.rgb(0xFFDC9A).faded(k), n.says)
+                if n.more.len() > 0 { w.text(.Top, 0.0, 27.0, 3.8, pale.faded(k), n.more) }
+            }
+        }
+        let lead = g.foes.len()
+        for n in 0..g.foes.len() { if g.foes[n].name != .None && g.foes[n].there() && g.foes[n].awake() && g.foes[n].at.far_from(g.hero.at) < (if g.foes[n].kind == .Stag { 24.0f32 } else { 8.5 }) { lead = n } }
+        if lead < g.foes.len() {
+            // low and at the very edge, with the name in it: the Stag's antlers need the room below
+            field(mut w, .Top, 0.0, 1.4, 47.0, 4.4, kit.rgb(BRASS), kit.rgb(DARK))
+            // it empties from the right, as his own does
+            let full = (45.0 * g.foes[lead].health / g.foes[lead].most).max(0.05)
+            w.box(.Top, (full - 45.0) / 2.0, 2.4, full, 2.4, 0.0, kit.rgb(0x8A1F17))
+            w.box(.Top, (full - 45.0) / 2.0, 2.4, full, 0.5, 0.0, kit.rgb(0xCF5242))
+            w.text(.Top, 0.0, 2.25, 2.7, pale, name_of(g.foes[lead].name))
+            for side in [-1.0f32, 1.0] { cut(mut w, .Top, side * 26.4, 0.9, 5.6, kit.rgb(0xC9B184), (icon_skull(), icon_skull_shine())) }
+        }
+    }
+    if g.state == .Menu {
+        w.text(.Top, 0.0, 14.0, 13.0, pale, "Bound in Blood")
+        if g.strange { w.text(.Middle, 0.0, 16.0, 3.4, kit.rgb(0xFFC9A0), "The saved game can't be read, so a new one starts") }
+        w.text(.Bottom, 0.0, 10.0, 3.5, pale, "Walk: click or WASD.  Strike: left button.  Roll: Space")
+        w.text(.Bottom, 0.0, 5.6, 3.5, pale, "Whirl: right button.  Leap: Q.  Throw: E.  Roar: F.  Flask: 1.  Bag: I")
+        w.text(.Bottom, 0.0, 1.4, 3.0, dim, if g.level == 2 { "Picture: high. G changes it, M mutes" } else { "Picture: medium. G changes it, M mutes" })
+    } else if g.state == .Lost {
+        w.text(.Top, 0.0, 24.0, 11.0, kit.rgb(0xD9563F), "You fell")
+        if staged(g.seed) { w.text(.Bottom, 0.0, 21.0, 4.6, pale, "Click to fight again") }
+        for d in g.drops { if d.grave { w.text(.Bottom, 0.0, 15.2, 3.4, dim, "${d.amber} amber lies where you fell. It waits there for you once") } }
+    } else if g.state == .Won {
+        w.text(.Top, 0.0, 24.0, 11.0, pale, "The wood is quiet")
+        if staged(g.seed) { w.text(.Bottom, 0.0, 15.0, 4.6, pale, "Click to fight again") }
+    }
+    menu_shown(mut w, g)
+}
+/// A bar in a frame of old brass: dark ground, the filling with a lighter upper edge, a notch at each quarter.
+fn gauge(mut w: kit.Words, x: f32, y: f32, wide: f32, high: f32, full: f32, color: kit.Color, light: kit.Color) {
+    let inner = high - 0.8
+    w.box(.TopLeft, x - 0.25, y - 0.25, wide + 0.5, high + 0.5, 0.0, kit.rgb(0x0A0908).faded(0.65))
+    w.box(.TopLeft, x, y, wide, high, 0.0, kit.rgb(0x7E6A43))
+    w.box(.TopLeft, x + 0.2, y + 0.2, wide - 0.4, high - 0.4, 0.0, kit.rgb(0x15120E))
+    let long = (wide - 0.8) * full.clamp(0.0, 1.0)
+    if long > 0.05 {
+        w.box(.TopLeft, x + 0.4, y + 0.4, long, inner, 0.0, color)
+        w.box(.TopLeft, x + 0.4, y + 0.4, long, inner * 0.32, 0.0, light)
+    }
+    for k in 1..4u32 { w.box(.TopLeft, x + wide * k.to_f32() / 4.0 - 0.08, y + 0.2, 0.16, high - 0.4, 0.0, kit.rgb(0x15120E).faded(0.8)) }
+}
+/// The skills along the lower edge: the picture, its key on a tag, dark while it can't be had. The flask shows its sips.
+fn skills(mut w: kit.Words, h: Hero) {
+    let all: [(str, str, f32, bool); 5] = [
+        ("RMB", "ui/whirl.webp", h.rage / WHIRL_BEGINS, h.act == .Whirl), ("Q", "ui/leap.webp", h.rage / h.leap_costs(), h.act == .Leap)
+        ("E", "ui/throw.webp", if h.axe.is_some() { 0.0 } else { 1.0 }, h.act == .Throw), ("F", "ui/roar.webp", h.rage / ROAR_COSTS, h.strong > 0)
+        ("1", "ui/drink.webp", if h.sips > 0 { 1.0 } else { 0.0 }, h.act == .Drink)]
+    for k in 0..5u64 {
+        let (key, full, on) = (all[k].0.clone(), all[k].2.clamp(0.0, 1.0), all[k].3)
+        let x = (k.to_f32() - 2.0) * 9.8
+        let can = full >= 1.0
+        field(mut w, .Bottom, x, 3.2, 9.2, 9.2, if on { kit.rgb(0xF6D27A) } else if can { kit.rgb(BRASS) } else { kit.rgb(0x453B29) }, kit.rgb(0x17120E))
+        w.image(.Bottom, x, 3.85, 7.9, all[k].1, if can { 1.0 } else { 0.35 })
+        // how much of the rage it needs is there: a narrow bar along the upper edge
+        if !can && full > 0.02 { w.box(.Bottom, x - 3.95 * (1.0 - full), 11.2, 7.9 * full, 0.55, 0.0, kit.rgb(0xE08A2C)) }
+        let wide = if key.len() > 1 { 5.2f32 } else { 3.1 }
+        w.box(.Bottom, x, 1.6, wide, 2.9, 0.6, kit.rgb(0x0A0806).faded(0.9))
+        w.text(.Bottom, x, 1.9, 2.3, if can { kit.rgb(0xF6E3B4) } else { kit.rgb(0x9A8D70) }, key)
+        if k == 4 {
+            field(mut w, .Bottom, x + 3.6, 10.0, 3.6, 3.6, if can { kit.rgb(BRASS) } else { kit.rgb(0x453B29) }, kit.rgb(DARK))
+            w.text(.Bottom, x + 3.6, 10.7, 2.3, if can { kit.rgb(0xF6E3B4) } else { kit.rgb(0x9A8D70) }, "${h.sips}")
+        }
+    }
+}

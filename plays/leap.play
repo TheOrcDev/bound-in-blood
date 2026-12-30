@@ -1,0 +1,12 @@
+# The leap, the thrown axe and the roar, one after the other.
+seed 1002
+level medium
+hold begin 1
+wait 4
+hold leap 1 point 0.62 0.42
+wait 60 point 0.62 0.42
+hold throw 1 point -0.7 0.3
+wait 70 point -0.7 0.3
+hold roar 1
+wait 60
+expect hits >= 2

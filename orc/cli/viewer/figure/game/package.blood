@@ -1,0 +1,7 @@
+/// Shows one figure, for `orc model`. orc puts it together like any other game, and the page takes the pictures.
+Package {
+    name: "game"
+    caps: []
+    deps: [Dep { name: "kit" }, Dep { name: "plain" }, Dep { name: "figure" }, Dep { name: "model" }]
+    ffi: Ffi { symbols: ["orc_*"] }
+}

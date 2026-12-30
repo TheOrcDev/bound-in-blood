@@ -1,0 +1,590 @@
+/// The monsters. All share one body: they come, are pushed, thrown and struck; each kind thinks for itself.
+/// Bark hounds circle and leap, and who misses lies on its side. Rootlings climb out of the earth in numbers and claw. Thorn throwers keep away
+/// and throw splinters of bone. The moss troll is slow, and its front is stone. The Lamp Eater puts out the fires. The Buried Stag stamps, runs at him
+/// and gets stuck, and wakes the roots. Cave crawlers lurk in the dark and flee firelight. Sporebacks lumber in and burst into a toxic cloud on death.
+namespace game
+
+@derive(Copy, Eq)
+pub enum Kind { Hound, Rootling, Thrower, Crawler, Sporeback, Troll, Stag }
+@derive(Copy, Eq)
+pub enum Name { None, Splitjaw, Knuckle, LampEater, Buried }
+fn name_of(n: Name) -> str { match n { .Splitjaw => "Old Splitjaw", .Knuckle => "Mother Knuckle", .LampEater => "The Lamp Eater", .Buried => "The Buried Stag", _ => "" } }
+/// `Waits`: nobody has woken it. `Under`: still in the earth. The rest is what one sees.
+@derive(Copy, Eq)
+pub enum Does { Waits, Under, Rises, Comes, Circles, Crouches, Leaps, Lies, Claws, Rests, Throws, Backs, Flees, Bursts, Hurt, Dead, Slams, Charges, Stuck, Roars }
+
+/// What a kind is by nature. Lengths in steps, speeds in metres a second.
+@derive(Copy)
+struct Nature { tall: f32, wide: f32, health: f32, harm: f32, speed: f32, hurt: u32, middle: f32, amber: u32 }
+fn nature(k: Kind) -> Nature {
+    match k {
+        .Hound => Nature { tall: 1.466, wide: 0.42, health: 46.0, harm: 11.0, speed: 6.5, hurt: 17, middle: 0.62, amber: 4 }
+        .Rootling => Nature { tall: 0.76, wide: 0.24, health: 14.0, harm: 5.0, speed: 4.2, hurt: 13, middle: 0.38, amber: 1 }
+        .Thrower => Nature { tall: 2.364, wide: 0.34, health: 32.0, harm: 13.0, speed: 1.6, hurt: 17, middle: 1.05, amber: 5 }
+        .Crawler => Nature { tall: 0.814, wide: 0.36, health: 34.0, harm: 10.0, speed: 4.2, hurt: 16, middle: 0.44, amber: 3 }
+        .Sporeback => Nature { tall: 1.149, wide: 0.54, health: 52.0, harm: 14.0, speed: 1.37, hurt: 16, middle: 0.62, amber: 6 }
+        .Troll => Nature { tall: 3.46, wide: 0.72, health: 190.0, harm: 24.0, speed: 1.6, hurt: 20, middle: 1.35, amber: 12 }
+        .Stag => Nature { tall: 5.2, wide: 1.30, health: 1500.0, harm: 21.0, speed: 1.8, hurt: 20, middle: 1.7, amber: 0 }
+    }
+}
+
+pub struct Foe {
+    kind: Kind = .Hound
+    name: Name = .None
+    pack: u32 = 0
+    at: kit.Vec3
+    /// Where it belongs: there it goes back to when he fell.
+    home: kit.Vec3
+    way: kit.Vec3
+    act: Does = .Comes
+    since: u32 = 0
+    health: f32 = 1.0
+    most: f32 = 1.0
+    push: kit.Vec3 = kit.Vec3 {}
+    round: f32 = 1.0
+    wait: u32 = 90
+    leap: kit.Vec3 = kit.Vec3 {}
+    bitten: bool = false
+    /// The tick in which it was hit last, and until when it is frightened.
+    struck: u32 = 0
+    afraid: u32 = 0
+    size: f32 = 1.0
+    number: u32 = 0
+    /// It began something in this step: the clip starts from its beginning.
+    anew: bool = true
+    moved: bool = false
+    /// How fast it really came along, metres a second, a little smoothed: its feet go by that.
+    went: f32 = 0.0
+    /// Its own pace, so that a pack doesn't breathe and trot in step.
+    own: f32 = 1.0
+    /// It stands in the light of a fire bowl.
+    lit: bool = false
+    actor: kit.Actor
+}
+fn Foe.wide(f: Foe) -> f32 { nature(f.kind).wide * f.size }
+fn Foe.begin(mut f: Foe, act: Does) { f.act = act ; f.since = 0 ; f.anew = true }
+/// Whether it can be hit, and whether it moves at all.
+fn Foe.there(f: Foe) -> bool { f.act != .Dead && f.act != .Bursts && f.act != .Under && !(f.act == .Rises && f.since < 24) }
+fn Foe.awake(f: Foe) -> bool { f.act != .Waits && f.act != .Under }
+/// Whether the picture shows it. The dead lie there for 25 seconds, then they sink into the earth.
+fn Foe.drawn(f: Foe, hero: kit.Vec3) -> bool { f.act != .Under && !(f.act == .Dead && f.since > GONE) && f.at.far_from(hero) < (if f.kind == .Stag { 30.0f32 } else { 17.0 }) }
+const GONE: u32 = 1500
+/// Steps until it lies still for good: its fall in the file (the Stag 180, the troll 144, all others at most 60) and a little.
+fn Kind.falls(k: Kind) -> u32 { if k == .Stag { 190 } else if k == .Troll { 154 } else { 100 } }
+fn Foe.middle(f: Foe) -> kit.Vec3 {
+    let up = if f.act == .Lies || f.act == .Dead { 0.3f32 } else if f.act == .Bursts { 0.45 } else if f.act == .Leaps && f.since < 24 { 0.95 } else { nature(f.kind).middle }
+    f.at.plus(kit.UP.times(up * f.size))
+}
+
+fn foe(kind: Kind, name: Name, seed: u64, number: u32, at: kit.Vec3) -> Foe {
+    let n = nature(kind)
+    let r = kit.dice(seed ^ number.to_u64() * 7919, "foe")
+    let size: f32 = match name { .Splitjaw => 1.32, .Knuckle => 2.4, .LampEater => 1.65, .Buried => 1.0, .None => if kind == .Rootling { r.range_f32(0.88, 1.14) } else { r.range_f32(0.96, 1.04) } }
+    let tough: f32 = match name { .Splitjaw => LEADER, .Knuckle => 11.0, .LampEater => 7.0, .Buried => 1.0, .None => 1.0 }
+    let a = kit.actor(match name { .Splitjaw => "splitjaw.glb", _ => match kind { .Hound => "hound.glb", .Rootling => "rootling.glb", .Thrower => "thrower.glb", .Crawler => "crawler.glb", .Sporeback => "sporeback.glb", .Troll => "troll.glb", .Stag => "stag.glb" } }, n.tall * size, at)
+    a.color = match name {
+        .Splitjaw => kit.rgb(0xD8CFC4)
+        .Knuckle => kit.rgb(0xE8D2B0)
+        .LampEater => kit.rgb(0xC8B7A8)
+        .Buried => kit.rgb(0xFFFFFF)
+        .None => match kind {
+            .Crawler => kit.rgb(0xA8A498).mix(kit.rgb(0x8A887E), r.unit_f32())
+            .Sporeback => kit.rgb(0xF2F5E8).mix(kit.rgb(0xCCD4BC), r.unit_f32())
+            _ => kit.rgb(0xFFFFFF).mix(kit.rgb(0xC9BBA6), r.unit_f32())
+        }
+    }
+    let way = kit.way_of(r.range_f32(0.0, 6.28), 0.0)
+    // not all of them breathe and trot in step
+    let own = r.range_f32(0.93, 1.07)
+    a.pace = own
+    a.play("Idle")
+    a.step(at, way)
+    Foe { kind, name, at, home: at, way, round: if r.below(2) == 0 { 1.0 } else { -1.0 }, wait: 40 + r.below(90).to_u32(), size, health: n.health * tough, most: n.health * tough, number, own, actor: a }
+}
+/// How many times as tough the leader of a pack is.
+const LEADER: f32 = 3.6
+fn hound(seed: u64, number: u32, at: kit.Vec3, size: f32) -> Foe {
+    let f = foe(.Hound, if size > 1.05 { .Splitjaw } else { .None }, seed, number, at)
+    f.begin(.Comes)
+    f.way = at.times(-1.0).unit_or(kit.RIGHT)
+    f
+}
+/// His pack was woken.
+fn Foe.wakes(mut f: Foe, by: u32) {
+    if f.act == .Under { f.begin(.Rises) ; f.wait = 10 + by * 7 } else if f.act == .Waits { f.begin(if f.kind == .Thrower { Does.Rests } else if f.kind == .Stag { Does.Roars } else { Does.Comes }) }
+}
+
+/// A hit. True when it dies of it.
+fn Foe.hit(mut f: Foe, harm: f32, push: kit.Vec3, heavy: bool, tick: u32) -> bool {
+    if !f.there() { return false }
+    // the troll is stone in front and moss behind; who eats light can't bear it; and a stag whose antlers are stuck can't turn
+    let harm = harm * (if f.kind == .Troll { if push.level().unit().dot(f.way) > 0.15 { 1.4f32 } else { 0.6 } } else if f.name == .LampEater { if f.lit { 1.5 } else { 0.6 } } else if f.act == .Stuck { 1.8 } else { 1.0 })
+    f.health -= harm
+    f.struck = tick
+    let great = f.name != .None || f.kind == .Troll
+    f.push = push.times(if f.kind == .Stag { 0.04 } else if great { 0.35 } else if f.kind == .Rootling { 1.4 } else { 1.0 })
+    if f.health <= 0.0 {
+        f.begin(if f.kind == .Sporeback { Does.Bursts } else { Does.Dead })
+        if f.kind != .Stag && f.kind != .Troll { f.way = push.times(-1.0).unit_or(f.way) }
+        return true
+    }
+    // the named ones are only stopped by heavy blows, and never thrown off their feet twice in a row
+    if great && (!heavy || f.act == .Slams || f.kind == .Stag) { return false }
+    if heavy && f.kind == .Hound { if f.act != .Lies { f.begin(.Lies) ; f.since = 8 } } else if f.act != .Lies { f.begin(.Hurt) }
+    f.way = push.times(-1.0).unit_or(f.way)
+    false
+}
+
+/// A splinter in the air.
+@derive(Copy)
+struct Shot { at: kit.Vec3, was: kit.Vec3, go: kit.Vec3, since: u32, harm: f32, stuck: u32 }
+/// A toxic cloud left by a bursting sporeback. `when` is in `ticks` for smooth drawing; `next` is the next `clock` step that hurts.
+@derive(Copy)
+struct Cloud { at: kit.Vec3, when: u32, next: u32, radius: f32 }
+/// What the monsters did to him in this step.
+struct Done { bites: Vec<(u32, f32)>, shots: Vec<Shot>, born: Vec<kit.Vec3>, bursts: Vec<kit.Vec3>, rings: Vec<(kit.Vec3, f32, f32)>, roots: Vec<kit.Vec3>, out: Vec<u64> }
+/// A root that comes out of the floor: `COMES_UP` steps after one sees where.
+@derive(Copy)
+struct Root { at: kit.Vec3, when: u32 }
+const COMES_UP: u32 = 52
+const ROOT_WIDE: f32 = 1.05
+/// The ring of a heavy blow: how far before him its middle lies, how wide it is, and in which step it falls.
+fn ring_of(k: Kind) -> (f32, f32, u32) { if k == .Stag { (1.9, 2.8, 63) } else { (1.7, 2.3, 60) } }
+fn nearest_fire(at: kit.Vec3, bowls: [bool], reach: f32) -> Option<u64> {
+    let fires = world.bowls()
+    let (best, which): (f32, Option<u64>) = (reach, .None)
+    for i in 0..fires.len() { if i < bowls.len() && bowls[i] && fires[i].far_from(at) < best { best = fires[i].far_from(at) ; which = .Some(i) } }
+    which
+}
+
+/// Whether it can walk straight up to a fire. The bowl itself stands in the ground's way, so only up to just before it.
+/// Where rock or the black pool lies between, it goes for him instead, until it sees the fire.
+fn free_to(ground: Ground, at: kit.Vec3, fire: kit.Vec3) -> bool {
+    let to = fire.minus(at).level()
+    let far = to.length()
+    far < 1.75 || ground.straight(at, at.plus(to.times((far - 1.2) / far)), 0.5)
+}
+/// Nearest burning cave fire bowl within `reach` metres, if any.
+fn in_firelight(at: kit.Vec3, bowls: [bool], reach: f32) -> Option<kit.Vec3> {
+    let fires = world.bowls()
+    let (best, found): (f32, Option<kit.Vec3>) = (reach, .None)
+    for i in 0..fires.len() {
+        let lit = if i < bowls.len() { bowls[i] } else { true }
+        if !lit { continue }
+        let d = fires[i].far_from(at)
+        if d < best { best = d ; found = .Some(fires[i]) }
+    }
+    found
+}
+
+fn foes_step(mut foes: Vec<Foe>, hero: Hero, ground: Ground, ways: Ways, bowls: [bool], seed: u64, clock: u32) -> Done {
+    let done = Done { bites: [], shots: [], born: [], bursts: [], rings: [], roots: [], out: [] }
+    let n = foes.len()
+    // so many may strike at once; the others wait their turn
+    let (leaps, claws, throws, small): (u32, u32, u32, u32) = (0, 0, 0, 0)
+    for f in foes {
+        if f.act == .Crouches || f.act == .Leaps { leaps += 1 } else if f.act == .Claws { claws += 1 } else if f.act == .Throws { throws += 1 }
+        if f.kind == .Rootling && f.awake() && f.act != .Dead && f.name == .None { small += 1 }
+    }
+    let places: Vec<(kit.Vec3, f32, bool, bool)> = [(f.at, f.wide(), f.there() && f.act != .Waits, f.act == .Dead && f.since > 0) for f in foes]
+    let calm = hero.act == .Dead
+    for k in 0..n {
+        if !foes[k].awake() || (foes[k].act == .Dead && foes[k].since > 60) { if foes[k].act == .Dead { foes[k].since += 1 } ; continue }
+        let f = foes[k].clone()
+        f.since += 1
+        let stood = f.at
+        let to = hero.at.minus(f.at).level()
+        let (far, ahead, nat) = (to.length(), to.unit_or(f.way), nature(f.kind))
+        let go = kit.Vec3 {}
+        if f.name == .LampEater { f.lit = in_firelight(f.at, bowls, 3.8).is_some() }
+        if f.act == .Hurt && f.since >= nat.hurt {
+            f.begin(if f.kind == .Hound { Does.Circles } else if f.kind == .Thrower { Does.Rests } else if f.kind == .Crawler && f.name == .None && in_firelight(f.at, bowls, 3.8).is_some() { Does.Flees } else { Does.Comes })
+            f.wait = std.num.max(f.wait, 18)
+        }
+        // frightened by his roar: away, whatever it was about to do
+        if f.afraid > clock && f.kind != .Troll && f.kind != .Stag && f.act != .Dead && f.act != .Bursts && f.act != .Hurt && f.act != .Lies && f.act != .Leaps && f.act != .Rises {
+            f.act = if f.kind == .Crawler { Does.Flees } else { Does.Comes }
+            f.way = f.way.mix(ahead.times(-1.0), 0.2).unit_or(f.way)
+            go = f.way.times(nat.speed.max(2.6) * 0.9)
+        } else {
+            match f.kind {
+                .Hound => {
+                    match f.act {
+                        .Comes => { f.way = ways.way(ground, f.at, hero.at, 0.38) ; go = f.way.times(nat.speed) ; if far < 4.4 { f.begin(.Circles) } }
+                        .Circles => {
+                            // sideways, and in or out to keep 3.6 m
+                            let side = kit.vec3(-ahead.z, 0.0, ahead.x).times(f.round)
+                            let wants: f32 = if calm { 2.2 } else { 3.6 }
+                            go = side.plus(ahead.times(((far - wants) * 0.9).clamp(-1.2, 1.2))).unit().times(2.4)
+                            if f.wait > 0 { f.wait -= 1 }
+                            if far > 7.0 { f.begin(.Comes) }
+                            else if f.wait == 0 && !calm && leaps < 2 && far < 5.2 && ground.straight(f.at, hero.at, 0.2) { f.begin(.Crouches) ; leaps += 1 }
+                            else if (f.since + f.number * 37) % 170 == 169 { f.round = -f.round }
+                            f.way = go.unit_or(f.way)
+                        }
+                        .Crouches => {
+                            // until shortly before the leap it still turns after him
+                            if f.since < 23 { f.way = f.way.mix(ahead, 0.18).unit_or(f.way) }
+                            if f.since >= 30 { f.begin(.Leaps) ; f.bitten = false ; f.leap = f.way.times((far + 0.9).clamp(2.6, 4.6) / 20.0) }
+                        }
+                        .Leaps => {
+                            if f.since > 2 && f.since <= 22 { f.at = ground.go(f.at, f.leap, f.wide() * 0.8) }
+                            if f.since >= 10 && f.since <= 23 && !f.bitten && hero.at.far_from(f.at.plus(f.way.times(0.45 * f.size))) < 0.95 * f.size.max(1.0) && !hero.safe() { f.bitten = true ; done.bites.push((k.to_u32(), nat.harm * f.size)) }
+                            if f.since >= 30 {
+                                let r = kit.dice(seed ^ clock.to_u64(), "wait")
+                                f.wait = (if f.name == .Splitjaw { 40u32 } else { 80 }) + r.below(120).to_u32() + f.number % 3 * 20
+                                f.begin(if f.bitten { Does.Circles } else { Does.Lies })
+                            }
+                        }
+                        .Lies => { if f.since >= 54 { f.begin(.Circles) ; f.wait = std.num.max(f.wait, 60) } }
+                        _ => {}
+                    }
+                }
+                .Rootling => {
+                    let reach = 0.95 + 0.28 * f.size
+                    match f.act {
+                        .Rises => { if f.since >= 54 { f.begin(.Comes) } }
+                        .Comes => {
+                            f.way = ways.way(ground, f.at, hero.at, 0.25)
+                            // near him they spread out and hop from side to side
+                            let sway = ((clock + f.number * 41).to_f32() * 0.09).sin() * f.round
+                            let side = kit.vec3(-f.way.z, 0.0, f.way.x).times(if far < 4.0 { sway * 0.8 } else { sway * 0.25 })
+                            if f.wait > 0 { f.wait -= 1 }
+                            let near = far < reach * 0.95
+                            if !near { go = f.way.plus(side).unit().times(nat.speed * (if f.name == .Knuckle { 0.55f32 } else if f.wait > 0 && far < 2.4 { 0.35 } else { 1.0 })) }
+                            f.way = if far < 2.5 { f.way.mix(ahead, 0.7).unit_or(ahead) } else { go.unit_or(f.way) }
+                            if near && !calm && f.wait == 0 && claws < 3 { f.begin(.Claws) ; f.bitten = false ; claws += 1 }
+                            // Mother Knuckle: new ones grow out of the earth around her
+                            if f.name == .Knuckle && f.since % 260 == 200 && small < 6 && !calm { for i in 0..2u32 { let a = clock.to_f32() + i.to_f32() * 3.0 ; done.born.push(ground.free(f.at.plus(kit.vec3(a.cos() * 1.9, 0.0, a.sin() * 1.9)), 0.3)) } }
+                        }
+                        .Claws => {
+                            let slow = if f.name == .Knuckle { 2u32 } else { 1 }
+                            if f.since < 8 * slow { f.way = f.way.mix(ahead, 0.25).unit_or(ahead) }
+                            if f.since == 11 * slow && !f.bitten && far < reach + 0.35 * f.size && f.way.dot(ahead) > 0.3 && !hero.safe() { f.bitten = true ; done.bites.push((k.to_u32(), nat.harm * (if f.name == .Knuckle { 3.6f32 } else { 1.0 }))) }
+                            if f.since >= 24 * slow { f.begin(.Comes) ; f.wait = 26 + (f.number * 13 + clock) % 34 }
+                        }
+                        _ => {}
+                    }
+                }
+                .Thrower => {
+                    match f.act {
+                        .Rests | .Comes | .Backs => {
+                            if f.wait > 0 { f.wait -= 1 }
+                            f.way = f.way.mix(ahead, 0.12).unit_or(ahead)
+                            let sees = far < 11.5 && ground.open_air(f.at, hero.at, 0.15)
+                            if far < 4.6 && f.act != .Backs { f.begin(.Backs) }
+                            else if f.act == .Backs && (far > 6.6 || f.since > 100) { f.begin(.Rests) }
+                            else if f.act != .Backs && (far > 9.5 || !sees) { if f.act != .Comes { f.begin(.Comes) } }
+                            else if f.act == .Comes && far < 8.0 { f.begin(.Rests) }
+                            if f.act == .Backs { go = ahead.times(-2.2) }
+                            if f.act == .Comes { f.way = ways.way(ground, f.at, hero.at, 0.35) ; go = f.way.times(nat.speed) }
+                            if f.wait == 0 && sees && !calm && throws < 2 && f.act != .Backs { f.begin(.Throws) ; throws += 1 }
+                        }
+                        .Throws => {
+                            if f.since < 32 { f.way = f.way.mix(ahead, 0.22).unit_or(ahead) }
+                            if f.since == 36 {
+                                // a little ahead of where he runs, but never by much
+                                let hand = f.at.plus(kit.UP.times(1.75 * f.size)).plus(f.way.times(0.55))
+                                let aim = hero.at.plus(kit.UP.times(1.0)).plus(hero.at.minus(hero.was).times((far / 12.0 * 60.0 * 0.45).min(16.0)))
+                                done.shots.push(Shot { at: hand, was: hand, go: aim.minus(hand).unit().times(12.0 * kit.STEP), since: 0, harm: nat.harm, stuck: 0 })
+                            }
+                            if f.since >= 57 { f.begin(.Rests) ; f.wait = 70 + (f.number * 31 + clock) % 60 }
+                        }
+                        _ => {}
+                    }
+                }
+                .Crawler => if f.name == .LampEater {
+                    if f.wait > 0 { f.wait -= 1 }
+                    if f.act == .Flees || f.act == .Circles { f.begin(.Comes) }
+                    // only one that lives hunts fires: dead or struck it does nothing
+                    if f.act == .Dead || f.act == .Hurt {} else if f.act == .Claws {
+                        // `bitten` from the beginning: it is a fire that it goes for, and `leap` is where that is
+                        if f.since < 13 { let there = if f.bitten { f.leap.minus(f.at).level().unit_or(f.way) } else { ahead } ; f.way = f.way.mix(there, 0.25).unit_or(there) }
+                        if f.since == 18 {
+                            if f.bitten { if nearest_fire(f.leap, bowls, 0.5) is .Some(b) { done.out.push(b) } }
+                            else if far < 2.6 && f.way.dot(ahead) > 0.2 && !hero.safe() { f.bitten = true ; done.bites.push((k.to_u32(), nat.harm * 1.7)) }
+                        }
+                        if f.since >= 35 { f.begin(.Comes) ; f.wait = 22 + clock % 24 }
+                    } else if nearest_fire(f.at, bowls, 13.0) is .Some(b) && far > 2.4 && !calm && free_to(ground, f.at, world.bowls()[b]) {
+                        let to_fire = world.bowls()[b].minus(f.at).level()
+                        f.way = f.way.mix(to_fire.unit(), 0.2).unit_or(to_fire.unit())
+                        if to_fire.length() < 1.75 { if f.wait == 0 { f.begin(.Claws) ; f.bitten = true ; f.leap = world.bowls()[b] } } else { go = f.way.times(4.4) }
+                    } else {
+                        f.way = ways.way(ground, f.at, hero.at, 0.5)
+                        if far >= 1.95 { go = f.way.times(nat.speed * 1.05) }
+                        f.way = f.way.mix(ahead, if far < 3.0 { 0.6 } else { 0.0 }).unit_or(ahead)
+                        if far < 2.1 && !calm && f.wait == 0 { f.begin(.Claws) ; f.bitten = false }
+                    }
+                } else {
+                    let light = in_firelight(f.at, bowls, 3.6)
+                    let hero_lit = in_firelight(hero.at, bowls, 3.8).is_some()
+                    match f.act {
+                        .Flees => {
+                            let away = if light is .Some(bowl) { f.at.minus(bowl).level() } else { ahead.times(-1.0) }
+                            let away_u = away.unit_or(kit.RIGHT)
+                            // snap out of an anti-parallel heading so a crawler facing straight into a bowl never runs into it
+                            if f.since == 1 || f.way.dot(away_u) < -0.5 { f.way = away_u } else { f.way = f.way.mix(away_u, 0.28).unit_or(away_u) }
+                            go = f.way.times(5.6)
+                            if (f.since >= 34 && light.is_none()) || f.since >= 54 { f.begin(.Circles) ; f.wait = 42 + (f.number * 13 + clock) % 36 }
+                        }
+                        .Circles => {
+                            // prowls at the edge of the firelight until he steps out or it dares a quick dart in
+                            let side = kit.vec3(-ahead.z, 0.0, ahead.x).times(f.round)
+                            let wants: f32 = if hero_lit { 4.2 } else { 2.8 }
+                            go = side.plus(ahead.times(((far - wants) * 0.9).clamp(-1.2, 1.2))).unit().times(3.1)
+                            if f.wait > 0 { f.wait -= 1 }
+                            if light.is_some() && f.since > 10 { f.begin(.Flees) }
+                            else if (!hero_lit && far < 12.0) || (f.wait == 0 && !calm && far < 5.6) { f.begin(.Comes) }
+                            else if (f.since + f.number * 29) % 140 == 139 { f.round = -f.round }
+                            f.way = go.unit_or(f.way)
+                        }
+                        .Comes => {
+                            if f.wait > 0 { f.wait -= 1 }
+                            if light.is_some() && f.since > 10 { f.begin(.Flees) }
+                            else {
+                                f.way = ways.way(ground, f.at, hero.at, 0.34)
+                                let near = far < 1.50
+                                if !near { go = f.way.times(nat.speed) }
+                                f.way = f.way.mix(ahead, if far < 2.6 { 0.65 } else { 0.0 }).unit_or(ahead)
+                                if near && !calm && f.wait == 0 && claws < 3 { f.begin(.Claws) ; f.bitten = false ; claws += 1 }
+                            }
+                        }
+                        .Claws => {
+                            if f.since < 13 { f.way = f.way.mix(ahead, 0.25).unit_or(ahead) }
+                            if f.since >= 14 && f.since <= 20 && far > 1.15 { go = f.way.times(2.2) }
+                            if f.since == 18 && !f.bitten && far < 1.95 && f.way.dot(ahead) > 0.25 && !hero.safe() { f.bitten = true ; done.bites.push((k.to_u32(), nat.harm)) }
+                            if f.since >= 35 {
+                                if light.is_some() { f.begin(.Flees) } else { f.begin(.Comes) ; f.wait = 28 + (f.number * 17 + clock) % 30 }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                .Troll => {
+                    match f.act {
+                        .Comes => {
+                            if f.wait > 0 { f.wait -= 1 }
+                            // it turns slowly: who runs round it finds its back
+                            let there = ways.way(ground, f.at, hero.at, 0.6)
+                            f.way = f.way.mix(there, 0.045).unit_or(there)
+                            if far > 2.7 { go = f.way.times(nat.speed) }
+                            if far < 3.2 && f.way.dot(ahead) > 0.5 && !calm && f.wait == 0 { f.begin(.Slams) }
+                        }
+                        .Slams => {
+                            if f.since < 34 { f.way = f.way.mix(ahead, 0.05).unit_or(ahead) }
+                            if f.since == 60 { done.rings.push((f.at.plus(f.way.times(1.7)), 2.3, nat.harm)) }
+                            if f.since >= 118 { f.begin(.Comes) ; f.wait = 46 + clock % 40 }
+                        }
+                        _ => {}
+                    }
+                }
+                .Stag => {
+                    let wild = f.health < f.most / 3.0
+                    if wild && !calm && clock % 170 == 0 && f.act != .Roars && f.act != .Dead {
+                        // the roots come up where he stands and round about
+                        let r = kit.dice(seed ^ clock.to_u64(), "roots")
+                        done.roots.push(hero.at)
+                        for i in 0..5u32 { let a = r.range_f32(0.0, 6.28) ; let d = r.range_f32(1.9, 5.0) ; done.roots.push(ground.free(hero.at.plus(kit.vec3(a.cos() * d, 0.0, a.sin() * d)), 0.4)) }
+                    }
+                    match f.act {
+                        .Roars => { if f.since < 40 { f.way = f.way.mix(ahead, 0.06).unit_or(ahead) } ; if f.since >= 98 { f.begin(.Comes) ; f.wait = 30 } }
+                        .Comes => {
+                            if f.wait > 0 { f.wait -= 1 }
+                            let there = ways.way(ground, f.at, hero.at, 1.0)
+                            f.way = f.way.mix(there, 0.06).unit_or(there)
+                            if far > 3.4 { go = f.way.times(nat.speed * (if wild { 1.35f32 } else { 1.0 })) }
+                            if f.wait == 0 && !calm {
+                                // only at whom its ring reaches; between that and a run it walks nearer
+                                let (before, wide, _) = ring_of(.Stag)
+                                if far < before + wide - 0.1 && f.way.dot(ahead) > 0.55 { f.begin(.Slams) }
+                                else if far >= 5.2 && f.way.dot(ahead) > 0.8 && ground.straight(f.at, hero.at, 0.6) { f.begin(.Crouches) }
+                            }
+                        }
+                        .Slams => {
+                            // from step 28 the ring stays where it is: who sees it then has time to walk out, and need not roll
+                            if f.since < 28 { f.way = f.way.mix(ahead, 0.06).unit_or(ahead) }
+                            let (ahead_of, wide, falls) = ring_of(.Stag)
+                            if f.since == falls { done.rings.push((f.at.plus(f.way.times(ahead_of)), wide, nat.harm)) }
+                            if f.since >= 112 { f.begin(.Comes) ; f.wait = (if wild { 26u32 } else { 44 }) + clock % 40 }
+                        }
+                        // it lowers its head, and one sees where it will run
+                        .Crouches => {
+                            if f.since < 34 { f.way = f.way.mix(ahead, 0.16).unit_or(ahead) }
+                            if f.since >= 46 { f.begin(.Charges) ; f.bitten = false }
+                        }
+                        .Charges => {
+                            let before = f.at
+                            f.at = ground.go(f.at, f.way.times(8.0 * kit.STEP), 0.85)
+                            if !f.bitten && hero.at.far_from(f.at.plus(f.way.times(1.7))) < 1.55 && !hero.safe() { f.bitten = true ; done.bites.push((k.to_u32(), nat.harm * 1.2)) }
+                            // in its first steps it may still be pushed clear of a pillar it stood beside: that is no wall it ran into
+                            if f.since > 3 && f.at.minus(before).dot(f.way) < 8.0 * kit.STEP * 0.85 { f.begin(.Stuck) ; done.rings.push((f.at.plus(f.way.times(1.8)), 0.0, 0.0)) }
+                            else if f.since >= 120 || (far > 6.5 && ahead.dot(f.way) < 0.0) { f.begin(.Comes) ; f.wait = 40 }
+                        }
+                        .Stuck => { if f.since >= 170 { f.begin(.Comes) ; f.wait = 30 } }
+                        _ => {}
+                    }
+                }
+                .Sporeback => {
+                    match f.act {
+                        .Comes => {
+                            if f.wait > 0 { f.wait -= 1 }
+                            f.way = ways.way(ground, f.at, hero.at, 0.48)
+                            let near = far < 1.75
+                            if !near { go = f.way.times(nat.speed) }
+                            f.way = f.way.mix(ahead, if far < 2.6 { 0.5 } else { 0.0 }).unit_or(ahead)
+                            if near && !calm && f.wait == 0 && claws < 3 { f.begin(.Claws) ; f.bitten = false ; claws += 1 }
+                        }
+                        .Claws => {
+                            if f.since < 13 { f.way = f.way.mix(ahead, 0.18).unit_or(ahead) }
+                            if f.since == 18 && !f.bitten && far < 2.15 && f.way.dot(ahead) > 0.2 && !hero.safe() { f.bitten = true ; done.bites.push((k.to_u32(), nat.harm)) }
+                            if f.since >= 35 { f.begin(.Comes) ; f.wait = 44 + (f.number * 19 + clock) % 38 }
+                        }
+                        .Bursts => {
+                            if f.since == 32 { done.bursts.push(f.at) }
+                            if f.since >= 58 { f.begin(.Dead) ; f.since = 1 }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if f.act != .Leaps && f.act != .Rises && f.act != .Bursts && f.act != .Charges && f.act != .Stuck {
+            // apart from each other, and not into the hero. The dead lie beside each other, not in each other
+            let down = f.act == .Dead
+            for j in 0..n {
+                let (at, wide, lives, lies) = places[j]
+                if j == k || !(if down { lies } else { lives }) { continue }
+                let off = f.at.minus(at).level()
+                let room = if down { (wide + f.wide()) * 1.35 } else { (wide + f.wide()) * 1.45 }
+                let near = off.length()
+                if near < room { go = go.plus(off.unit_or(kit.vec3((k.to_f32() * 2.4).cos(), 0.0, (k.to_f32() * 2.4).sin())).times((room - near) * (if down { 5.0f32 } else { 4.0 }))) }
+            }
+            let close = (if f.kind == .Crawler { 0.72f32 } else { 0.5 }) + f.wide()
+            if far < close && !calm && !down { go = go.minus(ahead.times((close - far) * 8.0)) }
+        }
+        if f.push.length() > 0.05 { go = go.plus(f.push) }
+        f.push = f.push.times(0.84)
+        f.moved = go.length() > 0.7
+        if go.length() > 0.02 { f.at = ground.go(f.at, go.times(kit.STEP), f.wide().min(0.6)) }
+        f.went += (f.at.minus(stood).level().length() / kit.STEP - f.went) * 0.3
+        foes[k] = move f
+    }
+    done
+}
+
+/// How fast the clip walks that it moves with, metres a second at size 1. 0: it stands. In notes/creatures.md for who makes figures.
+fn Foe.stride(f: Foe) -> f32 {
+    match f.act {
+        .Comes => match f.kind { .Hound => 6.5, .Rootling => 4.2, .Thrower => 1.6, .Crawler => 4.2, .Sporeback => 1.37, .Troll => 1.6, .Stag => 1.8 }
+        .Circles => if f.kind == .Hound { 2.4 } else { 4.2 }
+        .Backs => 2.2
+        .Flees => 5.6
+        .Charges => 8.0
+        _ => 0.0
+    }
+}
+/// One thing that is done once: begun anew in its first step.
+fn once(mut a: kit.Actor, fresh: bool, clip: str) { if fresh { a.again(clip) } else { a.play_once(clip) } }
+fn Foe.shown(mut f: Foe, hero: kit.Vec3, tick: u32) {
+    if f.act == .Under || (f.act == .Dead && (f.since > GONE || (f.since > f.kind.falls() && f.since < GONE - 120))) { return }
+    if f.act == .Dead && f.since >= GONE - 120 { f.actor.step(f.at.minus(kit.UP.times((f.since + 120 - GONE).to_f32() / 120.0 * 0.9 * f.size)), f.way) ; return }
+    let (fresh, down) = (f.anew, f.act == .Dead)
+    f.anew = false
+    f.actor.fade = match f.act { .Leaps => 0.05, .Hurt => 0.04, .Lies => 0.07, .Dead => 0.06, .Claws => 0.05, .Rises => 0.0, _ => 0.12 }
+    match f.kind {
+        .Hound => {
+            match f.act {
+                .Comes => { f.actor.play(if f.moved { "Run" } else { "Idle" }) }
+                .Circles => { f.actor.play(if f.moved { "Trot" } else { "Idle" }) }
+                .Crouches => { once(mut f.actor, fresh, "Crouch") }
+                .Leaps => { once(mut f.actor, fresh, "Leap") }
+                .Lies => { once(mut f.actor, fresh, "Lie") }
+                .Hurt => { once(mut f.actor, fresh, "Hurt") }
+                .Dead => { if f.number % 2 == 0 || f.name != .None { once(mut f.actor, fresh, "Death") } else { once(mut f.actor, fresh, "Death2") } }
+                _ => { f.actor.play("Idle") }
+            }
+            if f.act == .Circles || f.act == .Comes { f.actor.look("head", hero.plus(kit.UP)) } else { f.actor.look_away("head") }
+            // the sap in its ribs burns up before it leaps
+            f.actor.glow = match f.act { .Crouches => (f.since.to_f32() / 30.0) * 2.2, .Leaps => 1.6, _ => 0.0 }
+        }
+        .Rootling => {
+            match f.act {
+                .Rises => { once(mut f.actor, fresh, "Rise") }
+                .Comes => { f.actor.play(if f.moved { "Run" } else { "Idle" }) }
+                // a clip that is played once has its own pace: hers goes through it by hand, half as fast
+                .Claws => { if f.name == .Knuckle { f.actor.stay("Claw", (f.since.to_f32() / 120.0).min(0.39)) } else { once(mut f.actor, fresh, "Claw") } }
+                .Hurt => { once(mut f.actor, fresh, "Hurt") }
+                .Dead => { once(mut f.actor, fresh, "Death") }
+                _ => { f.actor.play("Idle") }
+            }
+            f.actor.glow = if f.act == .Claws { 1.0 } else { 0.0 }
+        }
+        .Thrower => {
+            match f.act {
+                .Comes => { f.actor.play(if f.moved { "Walk" } else { "Idle" }) }
+                .Backs => { f.actor.play("Back") }
+                .Throws => { once(mut f.actor, fresh, "Throw") }
+                .Hurt => { once(mut f.actor, fresh, "Hurt") }
+                .Dead => { once(mut f.actor, fresh, "Death") }
+                _ => { f.actor.play("Idle") }
+            }
+            f.actor.glow = if f.act == .Throws { (f.since.to_f32() / 34.0).min(1.0) * 1.8 } else { 0.0 }
+        }
+        .Crawler => {
+            match f.act {
+                .Comes | .Circles => { f.actor.play(if f.moved { "Run" } else { "Idle" }) }
+                .Flees => { f.actor.play("Flee") }
+                .Claws => { once(mut f.actor, fresh, "Attack") }
+                .Hurt => { once(mut f.actor, fresh, "Hurt") }
+                .Dead => { once(mut f.actor, fresh, "Death") }
+                _ => { f.actor.play("Idle") }
+            }
+            f.actor.glow = match f.act { .Claws => 1.4, .Flees => 0.35, _ => 0.0 }
+        }
+        .Troll => {
+            match f.act {
+                .Slams => { once(mut f.actor, fresh, "Slam") }
+                .Hurt => { once(mut f.actor, fresh, "Hurt") }
+                .Dead => { once(mut f.actor, fresh, "Death") }
+                _ => { f.actor.play(if f.moved { "Walk" } else { "Idle" }) }
+            }
+            f.actor.glow = if f.act == .Slams && f.since < 62 { f.since.to_f32() / 60.0 * 1.6 } else { 0.0 }
+        }
+        .Stag => {
+            match f.act {
+                .Slams => { once(mut f.actor, fresh, "Stamp") }
+                // the first half of the roar: the head goes down
+                .Crouches => { f.actor.stay("Roar", (f.since.to_f32() / 60.0 * 0.7).min(0.5)) }
+                .Charges => { f.actor.play("Charge") }
+                .Stuck => { f.actor.play("Stuck") }
+                .Roars => { once(mut f.actor, fresh, "Roar") }
+                .Dead => { once(mut f.actor, fresh, "Death") }
+                _ => { f.actor.play(if f.moved { "Walk" } else { "Idle" }) }
+            }
+            f.actor.glow = match f.act { .Slams => 1.4, .Crouches => f.since.to_f32() / 46.0 * 2.4, .Charges => 2.4, .Roars => 1.8, _ => if f.health < f.most / 3.0 { 1.0 } else { 0.2 } }
+        }
+        .Sporeback => {
+            match f.act {
+                .Comes => { f.actor.play(if f.moved { "Run" } else { "Idle" }) }
+                .Claws => { once(mut f.actor, fresh, "Attack") }
+                .Bursts => { once(mut f.actor, fresh, "Burst") }
+                .Hurt => { once(mut f.actor, fresh, "Hurt") }
+                .Dead => { f.actor.stay("Burst", 0.95) }
+                _ => { f.actor.play("Idle") }
+            }
+            f.actor.glow = match f.act {
+                .Bursts => if f.since < 33 { (f.since.to_f32() / 32.0) * 4.0 } else { ((58.0 - f.since.to_f32()) / 25.0).max(0.0) * 1.4 - 0.6 }
+                .Claws => 0.9
+                _ => 0.0
+            }
+        }
+    }
+    // a large one takes longer steps: feet stay where they are put down, whatever its size, and at a wall it hardly moves them
+    let stride = f.stride() * f.size
+    f.actor.pace = if stride > 0.0 && (f.moved || f.act == .Charges || f.act == .Backs) { (f.went / stride).clamp(0.3, 1.8) } else { f.own }
+    if down { f.actor.glow = -(f.since.to_f32() / 70.0).min(1.0) }
+    f.actor.nimble = if f.act == .Hurt || down { 30.0 } else { 8.0 }
+    // struck: the sap flares up in every crack
+    if f.struck > 0 && tick < f.struck + 14 { f.actor.glow = 5.0 * (1.0 - (tick - f.struck).to_f32() / 14.0) }
+    f.actor.step(f.at, f.way)
+}

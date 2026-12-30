@@ -1,0 +1,238 @@
+/// What falls, what he picks up, the chests, the hearth stones, and what is kept for the next time.
+namespace game
+
+/// Something on the ground: a thing, or a lump of amber worth so much. `left`: he put it there himself, so it isn't taken up again before he
+/// has gone away. `grave`: the amber he lost when he fell.
+pub struct Drop { at: kit.Vec3, from: kit.Vec3, item: Option<Item> = .None, amber: u32 = 0, when: u32, left: bool = false, grave: bool = false }
+/// So long it flies before it lies there.
+const FALLS: u32 = 26
+/// So many things lie about at most; what then has to go is the least of them, and amber comes to him by itself. Nothing golden is ever lost.
+const MOST_DROPS: u64 = 60
+
+/// Words that stand over the fight for a moment.
+pub struct Note { says: str, more: str, when: u32 }
+
+fn level_at(at: kit.Vec3) -> u32 { std.num.min(1 + ((at.x + 60.0).max(0.0) / 42.0).to_u32(), 5) }
+fn teaches(f: Foe) -> u32 {
+    if f.pack == LOOSE { return 1 }
+    if f.name == .Buried { return 400 }
+    if f.name != .None { return 80 }
+    match f.kind { .Troll => 45, .Stag => 400, .Rootling => 6, .Crawler => 10, .Hound => 14, .Thrower => 16, .Sporeback => 18 }
+}
+
+/// Everything he wears and has learned is worked out anew.
+fn renew(mut g: Play) {
+    g.hero.might = g.goods.might()
+    g.hero.health = g.hero.health.min(g.hero.might.health)
+}
+/// Where something comes to lie: on free ground, and never on the other side of a rock wall.
+fn beside_at(g: Play, from: kit.Vec3, off: kit.Vec3) -> kit.Vec3 {
+    let at = g.ground.free(from.level().plus(off), 0.34)
+    if g.ground.leaves(from.level(), at) { from.level() } else { at }
+}
+fn makes_room(mut g: Play) {
+    if g.drops.len() < MOST_DROPS { return }
+    let (least, worth): (Option<u64>, f32) = (.None, 1.0e9)
+    for k in 0..g.drops.len() {
+        let d = g.drops[k]
+        if d.grave || (d.item is .Some(i) && i.quality == 2) { continue }
+        let w = if d.item is .Some(i) { i.worth() } else { -1.0f32 }
+        if w < worth { worth = w ; least = .Some(k) }
+    }
+    let .Some(k) = least else { return }
+    if g.drops[k].item.is_none() { g.goods.amber = std.num.min(g.goods.amber + g.drops[k].amber, 99999) }
+    let n: u64 = 0
+    let kept: Vec<Drop> = []
+    for d in g.drops { if n != k { kept.push(d.clone()) } ; n += 1 }
+    g.drops = kept
+}
+fn throws_down(mut g: Play, from: kit.Vec3, item: Option<Item>, amber: u32, a: f32, far: f32) {
+    makes_room(mut g)
+    g.drops.push(Drop { at: beside_at(g, from, kit.vec3(a.cos() * far, 0.0, a.sin() * far)), from: from.level(), item, amber, when: g.clock })
+}
+/// A gold piece that he hasn't got yet, if there is one left.
+fn Play.new_gold(g: Play, mut r: std.rand.Rng, level: u32) -> Item {
+    let first = r.below(8).to_u32()
+    for k in 0..8u32 {
+        let name = 1 + (first + k) % 8
+        let has = false
+        for all in [g.goods.worn.clone(), g.goods.bag.clone()] { for x in all { if x is .Some(i) { if i.quality == 2 && i.name == name { has = true } } } }
+        for d in g.drops { if d.item is .Some(i) { if i.quality == 2 && i.name == name { has = true } } }
+        if !has { return gold(name, level) }
+    }
+    gold(first + 1, level)
+}
+/// Somebody died: he learns from it, and something may fall.
+fn leaves_behind(mut g: Play, f: Foe) {
+    if !staged(g.seed) && g.goods.learns(teaches(f)) {
+        renew(mut g)
+        // not for one who has just fallen
+        if g.hero.act != .Dead { g.hero.health = g.hero.might.health }
+        g.note = .Some(Note { says: "Level ${g.goods.level()}", more: "A new point: press I", when: g.ticks })
+        g.marks.push(Mark { at: g.hero.at, what: .Grown, when: g.ticks })
+        g.heard.level = true
+    }
+    if g.hero.might.life > 0.0 && g.hero.act != .Dead { g.hero.health = (g.hero.health + g.hero.might.life).min(g.hero.might.health) }
+    if staged(g.seed) || f.pack == LOOSE { return }
+    let (r, level) = (kit.dice(g.seed ^ f.number.to_u64() * 104729, "loot"), level_at(f.home))
+    let a = r.range_f32(0.0, 6.28)
+    if f.name != .None {
+        let piece = gold(match f.name { .Knuckle => HIDE, .LampEater => HEART, .Buried => HOMING, _ => NOTCH }, level)
+        throws_down(mut g, f.at, .Some(piece), 0, a, 1.3)
+        for k in 0..3u32 { throws_down(mut g, f.at, .None, 5 + level, a + 1.5 + k.to_f32() * 1.2, 1.5) }
+        return
+    }
+    let (thing, lump): (f32, f32) = match f.kind { .Rootling => (0.06, 0.40), .Crawler => (0.10, 0.45), .Hound => (0.20, 0.60), .Thrower => (0.26, 0.65), .Sporeback => (0.28, 0.70), _ => (1.0, 1.0) }
+    // whoever has found nothing for long finds something, and the first of it is blue
+    g.dry += 1
+    if r.unit_f32() < thing || g.dry > 9 {
+        let item = found(mut r, level, if g.finds == 0 { 1 } else { 0 })
+        if item.quality == 2 { item = g.new_gold(mut r, level) }
+        g.dry = 0
+        g.finds += 1
+        throws_down(mut g, f.at, .Some(item), 0, a, 1.0)
+    }
+    if r.unit_f32() < lump { throws_down(mut g, f.at, .None, 1 + level + r.below(3).to_u32(), a + 2.5, 0.9) }
+}
+
+/// Lying things and what he does with them, in every step of the fight.
+fn drops_step(mut g: Play) {
+    let (hero, now) = (g.hero.at, g.clock)
+    if g.hero.act == .Dead { return }
+    let kept: Vec<Drop> = []
+    for one in g.drops {
+        let d = one.clone()
+        let age = now - d.when
+        // what he put down himself was heard when he did it
+        if age == FALLS && !d.left {
+            if d.item is .Some(i) { if i.quality == 2 { g.heard.gold = true } else { g.heard.drop = true } }
+            g.heard.at = d.at
+        }
+        let far = d.at.far_from(hero)
+        if d.left && far > 2.2 { d.left = false }
+        if age < FALLS + 6 { kept.push(d) ; continue }
+        if d.item is .Some(i) {
+            if far < 1.1 && !d.left {
+                if g.goods.takes(i) { renew(mut g) ; g.heard.wear = true ; if i.quality > 0 { g.note = .Some(Note { says: i.called(), more: i.lines()[0].clone(), when: g.ticks }) } ; continue }
+            }
+        } else {
+            // amber comes to him by itself
+            if far < 0.5 { g.goods.amber = std.num.min(g.goods.amber + d.amber, 99999) ; g.heard.amber = true ; if d.grave { g.note = .Some(Note { says: "Your amber is yours again", more: "", when: g.ticks }) } ; continue }
+            if far < 2.8 { d.at = d.at.plus(hero.minus(d.at).level().unit().times((0.06 + 0.05 * (2.8 - far)).min(far))) }
+        }
+        kept.push(d)
+    }
+    g.drops = kept
+    let all = world.chests()
+    for k in 0..all.len() {
+        if g.opened[k] || all[k].far_from(hero) > 1.75 { continue }
+        g.opened[k] = true
+        g.heard.lid = true
+        g.heard.at = all[k]
+        let (r, level) = (kit.dice(g.seed ^ (k + 1) * 15485863, "chest"), level_at(all[k]))
+        // the two that are hidden deepest hold a gold piece
+        let item = if k >= 2 { g.new_gold(mut r, level) } else { found(mut r, level, 1) }
+        throws_down(mut g, all[k], .Some(item), 0, 1.2, 1.5)
+        let second = found(mut r, level, 0)
+        throws_down(mut g, all[k], .Some(second), 0, 2.2, 1.6)
+        for n in 0..3u32 { throws_down(mut g, all[k], .None, 3 + 2 * level, 0.5 + n.to_f32() * 0.75, 1.9) }
+        g.finds += 2
+    }
+}
+/// The stone he stands at, if it burns.
+fn Play.stone(g: Play) -> Option<u64> {
+    if staged(g.seed) { return .None }
+    let all = world.hearths()
+    for k in 0..all.len() { if g.lit[k] && all[k].far_from(g.hero.at) < 3.4 { return .Some(k) } }
+    .None
+}
+/// A hearth stone wakes when he comes to it. It heals, fills the flask, and all is kept; but not while somebody is after him, unless it is new.
+fn rests(mut g: Play) {
+    let all = world.hearths()
+    let at: Option<u64> = .None
+    for k in 0..all.len() { if all[k].far_from(g.hero.at) < 3.4 { at = .Some(k) } }
+    let .Some(k) = at else { g.rested = false ; return }
+    if g.rested || g.hero.act == .Dead { return }
+    if g.lit[k] && (g.foes.any { f => f.awake() && f.act != .Dead && f.at.far_from(g.hero.at) < 13.0 }) { return }
+    g.rested = true
+    g.lit[k] = true
+    g.hearth = .Some(k.to_u32())
+    g.hero.sips = SIPS
+    g.hero.health = g.hero.might.health
+    g.heard.hearth = true
+    keeps(mut g)
+}
+/// He fell: a third of the amber stays there. Whatever lay from the time before is gone. It is kept at once, or loading anew would undo the fall.
+fn loses(mut g: Play) {
+    g.drops.retain { d => !d.grave }
+    let lost = g.goods.amber / 3
+    if lost > 0 {
+        g.goods.amber -= lost
+        g.drops.push(Drop { at: g.hero.at, from: g.hero.at, amber: lost, when: g.clock, grave: true })
+    }
+    keeps(mut g)
+}
+
+fn bits(all: [bool]) -> u32 { let n: u32 = 0 ; for k in 0..all.len() { if all[k] { n |= 1u32 << k.to_u32() } } ; n }
+/// A place in tenths of a metre, as a number that is never below nothing.
+fn tenths(x: f32) -> u32 { ((x + 100.0) * 10.0).max(0.0).round().to_u32() }
+/// What the page keeps, written down now: at a hearth stone, after everything he does beside one, when he falls, and at the end. All that lies on
+/// the ground belongs to it, for the chests and the dead it came from are kept too.
+fn keeps(mut g: Play) {
+    if staged(g.seed) { return }
+    let out = "1"
+    let many: u32 = 0
+    for f in g.foes { if f.pack != LOOSE { many += 1 } }
+    for n in [if g.hearth is .Some(k) { k + 1 } else { 0 }, bits(g.lit), bits(g.bowls), bits(g.opened) + (if g.over { 16 } else { 0 }), g.falls, g.kills, g.dry, g.finds, many] { out.push(" $n") }
+    for f in g.foes { if f.pack != LOOSE { out.push(if f.act == .Dead || f.act == .Bursts { " 1" } else { " 0" }) } }
+    g.goods.write(mut out)
+    out.push(" ${g.drops.len()}")
+    for d in g.drops { for n in [tenths(d.at.x), tenths(d.at.z), d.amber, if d.grave { 1u32 } else { 0 }] { out.push(" $n") } ; write_item(mut out, d.item) }
+    g.saved = out
+}
+/// The same back into a game that has just begun. Whatever is odd in it: nothing is changed, and he begins at the beginning.
+fn goes_on(mut g: Play, text: str) -> bool {
+    if staged(g.seed) { return false }
+    let n = numbered(text)
+    if n.next(9) != 1 { return false }
+    let (hearth, lit, bowls, opened) = (n.next(4), n.next(15), n.next(63), n.next(31))
+    let (falls, kills, dry, finds) = (n.next(99999), n.next(9999999), n.next(99), n.next(99999))
+    let many = n.next(9999)
+    // what was kept before new monsters came to the end of the list still counts: they are alive
+    if !n.ok || many.to_u64() > g.foes.len() { return false }
+    let dead: Vec<bool> = [n.next(1) == 1 for _ in 0..many]
+    let goods = read_goods(mut n)
+    let lying: Vec<Drop> = []
+    for _ in 0..n.next(400) {
+        let (x, z, amber, grave) = (n.next(3000), n.next(3000), n.next(99999), n.next(1) == 1)
+        let item = read_item(mut n)
+        // a thing or amber, one of the two
+        if item.is_some() == (amber > 0) { n.ok = false }
+        if !n.ok { break }
+        let at = kit.vec3(x.to_f32() / 10.0 - 100.0, 0.0, z.to_f32() / 10.0 - 100.0)
+        lying.push(Drop { at, from: at, item, amber, when: 0, grave })
+    }
+    if !n.ok || n.at != n.all.len() || (hearth > 0 && lit >> (hearth - 1) & 1 == 0) { return false }
+    g.hearth = if hearth > 0 { .Some(hearth - 1) } else { .None }
+    for k in 0..4u32 { g.lit[k.to_u64()] = lit >> k & 1 == 1 ; g.opened[k.to_u64()] = opened >> k & 1 == 1 }
+    for k in 0..6u32 { g.bowls[k.to_u64()] = bowls >> k & 1 == 1 }
+    g.falls = falls
+    g.kills = kills
+    g.dry = dry
+    g.finds = finds
+    g.goods = goods
+    for k in 0..dead.len() { if dead[k] { g.foes[k].begin(.Dead) ; g.foes[k].health = 0.0 ; g.foes[k].since = GONE + 1 } }
+    for p in 0..g.woken.len() { let left = false ; for f in g.foes { if f.pack.to_u64() == p && f.act != .Dead { left = true } } ; g.woken[p] = !left }
+    // it has lain there for long: nothing falls now, and what lies at his feet he left there
+    g.clock = 100
+    if g.hearth is .Some(k) { g.hero = hero_at(g.ground.free(world.hearths()[k.to_u64()].plus(kit.vec3(0.0, 0.0, -1.2)), HERO_WIDE)) ; g.hero.way = kit.RIGHT ; g.eye = Eye.new(g.hero.at) ; g.rested = true }
+    for d in lying { let at = d.clone() ; at.left = d.item.is_some() && d.at.far_from(g.hero.at) < 2.2 ; g.drops.push(at) }
+    renew(mut g)
+    g.hero.health = g.hero.might.health
+    g.saved = text.clone()
+    // a game that was begun anew and closed at once is a beginning, too
+    g.goes_on = hearth > 0 || g.goods.learned > 0 || opened % 16 > 0 || finds > 0 || g.goods.amber > 0 || falls > 0 || kills > 0
+    // beside the four chests: he has heard that the wood is quiet, and walked on
+    g.over = opened >= 16
+    true
+}

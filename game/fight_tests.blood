@@ -1,0 +1,407 @@
+/// The rules of the fight, without a picture.
+namespace game
+
+/// Through the whole step, as the page does it: also what comes before and after the fight itself.
+fn after(mut g: Play, steps: u32, held: [u32]) {
+    let s = kit.Sound.new(kit.about("test"))
+    let before: u32 = 0
+    for _ in 0..steps { Play.step(mut g, kit.Input { now: kit.Moves { held: kit.holding(held) }, before }, mut s) ; before = kit.holding(held) }
+}
+/// The arrow on this place while the keys are held.
+fn at_place(mut g: Play, steps: u32, held: [u32], place: kit.Vec3) {
+    let before: u32 = 0
+    for _ in 0..steps { fight(mut g, kit.Input { now: kit.Moves { held: kit.holding(held), ..pointed(g, place) }, before }) ; before = kit.holding(held) }
+}
+fn alone() -> Play { let g = empty(3, 0, kit.vec3(-0.3, 0.0, 0.6), false, .None) ; g.seed = 1050 ; g.begun = true ; g.state = .Playing ; g }
+fn beside(mut g: Play, kind: Kind, x: f32, z: f32, act: Does) -> u64 {
+    let f = foe(kind, .None, 1, g.foes.len().to_u32(), g.hero.at.plus(kit.vec3(x, 0.0, z)))
+    f.begin(act)
+    f.wait = 50000
+    f.way = kit.vec3(-x, 0.0, -z).unit()
+    g.foes.push(f)
+    g.foes.len() - 1
+}
+fn with_one(x: f32, z: f32) -> Play { let g = alone() ; let _ = beside(mut g, .Hound, x, z, .Circles) ; g }
+
+test "nobody leaves the ground or stands in something solid, wherever they push, in the clearing and in all the world" {
+    for whole in [false, true] {
+        let ground = Ground.new(whole)
+        let from: Vec<(f32, f32)> = if whole { [(-58.0, 4.0), (-30.0, 1.0), (18.0, 0.0), (48.0, -2.0), (78.0, -2.0), (104.0, 4.0), (132.0, 0.0)] } else { [(0.0, 0.0)] }
+        for (x, z) in from {
+            for n in 0..12u32 {
+                let a = n.to_f32() * 0.5236
+                let at = ground.free(kit.vec3(x, 0.0, z), HERO_WIDE)
+                for _ in 0..140u32 { at = ground.go(at, kit.vec3(a.cos(), 0.0, a.sin()).times(0.12), HERO_WIDE) }
+                for b in ground.blocks { let (px, pz) = on_line(at.x, at.z, b.ax, b.az, b.bx, b.bz) ; assert kit.vec3(at.x - px, 0.0, at.z - pz).length() > b.r + HERO_WIDE - 0.12 }
+                assert ground.inside(at.x, at.z)
+            }
+        }
+    }
+}
+test "a throw of forty metres ends inside, and so does a place exactly on the outline" {
+    let ground = Ground.new(false)
+    for n in 0..12u32 { let a = n.to_f32() * 0.5236 ; let at = ground.go(kit.Vec3 {}, kit.vec3(a.cos(), 0.0, a.sin()).times(40.0), 0.42) ; assert ground.inside(at.x, at.z) }
+    for (x, z) in ground.edge { let at = ground.free(kit.vec3(x, 0.0, z), 0.42) ; assert ground.inside(at.x, at.z) }
+    let on = ground.free(kit.vec3(13.0, 0.0, 0.0), 0.42)
+    assert ground.inside(on.x, on.z) && on.x < 12.7
+}
+test "there is a way on foot from the start to every pack, hearth stone and chest" {
+    let g = empty(1, 0, world.start(), true, .None)
+    let at = g.hero.at
+    // in pieces, for nobody looks further than the map is counted
+    let stops: Vec<kit.Vec3> = [kit.vec3(x, 0.0, z) for (x, z) in PATH]
+    for s in stops {
+        let goal = g.ground.free(s, HERO_WIDE)
+        g.ways.count(goal)
+        assert g.ways.metres(at) < 40.0
+        at = goal
+    }
+    for p in packs() { for (_, _, x, z) in p.who { let f = g.ground.free(kit.vec3(x, 0.0, z), 0.5) ; g.ways.count(f) ; assert g.ways.metres(g.ground.free(kit.vec3(p.x, 0.0, p.z), 0.5)) < 30.0 } }
+}
+test "three blows follow each other while the button is held, and the third hits hardest" {
+    let g = with_one(1.3, 0.0)
+    g.foes[0].health = 1000.0
+    g.hero.keys = 0
+    let harms: Vec<f32> = []
+    let last: f32 = 1000.0
+    let before: u32 = 0
+    for _ in 0..140u32 {
+        fight(mut g, kit.Input { now: kit.Moves { held: kit.holding([STRIKE]), ..pointed(g, g.foes[0].at) }, before })
+        before = kit.holding([STRIKE])
+        g.foes[0].at = g.hero.at.plus(kit.vec3(1.3, 0.0, 0.0))
+        if g.foes[0].health < last { harms.push(last - g.foes[0].health) ; last = g.foes[0].health }
+    }
+    assert harms.len() >= 3
+    assert harms[0] == 14.0 && harms[1] == 14.0 && harms[2] == 30.0
+}
+test "a blow reaches only what stands in front" {
+    let g = with_one(-1.4, 0.0)
+    g.hero.way = kit.RIGHT
+    lands_on(mut g, blow(2), 2)
+    assert g.hits == 0
+    g.hero.way = kit.RIGHT.times(-1.0)
+    lands_on(mut g, blow(2), 2)
+    assert g.hits == 1
+}
+test "all stands still for a moment after a hit, and a blow asked for in it isn't lost" {
+    let g = with_one(1.4, 0.0)
+    g.hero.way = kit.RIGHT
+    lands_on(mut g, blow(0), 0)
+    assert g.still == 3
+    let clock = g.clock
+    fight(mut g, kit.Input { now: kit.Moves { held: kit.holding([HIT]) }, before: 0 })
+    assert g.clock == clock
+    for _ in 0..3u32 { fight(mut g, kit.Input {}) }
+    assert g.hero.act is .Blow(_)
+}
+test "the picture stands for exactly the steps in which the fight does, the last of them too" {
+    let g = with_one(1.4, 0.0)
+    g.hero.way = kit.RIGHT
+    after(mut g, 1, [])
+    assert !g.stood
+    lands_on(mut g, blow(0), 0)
+    // in the third one nothing is left of the stillness any more, but it was one that stood
+    for left in [2u32, 1, 0] { after(mut g, 1, []) ; assert g.stood && g.still == left }
+    after(mut g, 1, [])
+    assert !g.stood
+}
+test "what is pressed during the stillness counts after it: a roll as much as a blow" {
+    let g = with_one(1.4, 0.0)
+    g.still = 4
+    let clock = g.clock
+    fight(mut g, kit.Input { now: kit.Moves { held: kit.holding([DODGE]) }, before: 0 })
+    assert g.clock == clock && g.hero.act == .Free
+    for _ in 0..4u32 { fight(mut g, kit.Input {}) }
+    assert g.hero.act == .Roll
+}
+test "a roll is safe from its first step on and can't be had twice in a row" {
+    let g = alone()
+    after(mut g, 1, [DODGE, RIGHT])
+    assert g.hero.act == .Roll && g.hero.since == 0
+    assert !g.hero.hurt(50.0, kit.Vec3 {}) && g.hero.health == HERO_HEALTH
+    let from = g.hero.at
+    after(mut g, 30, [])
+    assert g.hero.act == .Free && g.hero.at.far_from(from) > 2.5
+    after(mut g, 1, [DODGE])
+    assert g.hero.act == .Free
+}
+test "two that bite in the same step hurt once, also in the middle of a heavy blow" {
+    for heavy in [false, true] {
+        let g = alone()
+        if heavy { g.hero.begin(.Blow(2)) ; g.hero.since = 10 }
+        let way = g.hero.way
+        assert g.hero.hurt(11.0, g.hero.at.plus(kit.RIGHT)) && !g.hero.hurt(11.0, g.hero.at.minus(kit.RIGHT))
+        assert g.hero.health == HERO_HEALTH - 11.0
+        // and a heavy blow goes on where it was aimed
+        if heavy { assert g.hero.act is .Blow(_) && g.hero.way == way }
+    }
+}
+test "a bite throws back, and at nothing left he falls" {
+    let g = alone()
+    let at = g.hero.at
+    assert g.hero.hurt(11.0, at.plus(kit.RIGHT))
+    after(mut g, 30, [])
+    assert g.hero.at.x < at.x - 0.1 && g.hero.health == HERO_HEALTH - 11.0
+    assert g.hero.hurt(500.0, at)
+    after(mut g, 130, [])
+    assert g.state == .Lost && g.falls == 1
+}
+test "never more than two hounds leap at once, however many there are" {
+    let g = alone()
+    g.hero.health = 100000.0
+    for n in 0..14u32 { let a = n.to_f32() * 0.45 ; let k = beside(mut g, .Hound, a.cos() * 4.2, a.sin() * 4.2, .Circles) ; g.foes[k].wait = n * 9 }
+    let (most, leaps): (u32, u32) = (0, 0)
+    for _ in 0..1500u32 {
+        after(mut g, 1, [])
+        let busy: u32 = 0
+        for f in g.foes { if f.act == .Crouches || f.act == .Leaps { busy += 1 } ; if f.act == .Leaps && f.since == 1 { leaps += 1 } }
+        most = std.num.max(most, busy)
+    }
+    assert most == 2 && leaps > 8
+}
+test "a hound that misses lies down, one that bites doesn't" {
+    let g = alone()
+    let k = beside(mut g, .Hound, 2.8, 0.0, .Leaps)
+    g.foes[k].leap = kit.vec3(0.2, 0.0, 0.0)
+    after(mut g, 31, [])
+    assert g.foes[k].act == .Lies
+    let h = alone()
+    let k = beside(mut h, .Hound, 2.6, 0.0, .Leaps)
+    h.foes[k].leap = kit.vec3(-0.11, 0.0, 0.0)
+    after(mut h, 40, [])
+    assert h.bites == 1 && h.foes[k].act != .Lies
+}
+test "a whirl strikes all round, costs rage, and ends without any" {
+    let g = alone()
+    g.hero.rage = 40.0
+    for (x, z) in [(1.4f32, 0.0f32), (-1.4, 0.0), (0.0, 1.4), (0.0, -1.4)] { let k = beside(mut g, .Hound, x, z, .Circles) ; g.foes[k].health = 500.0 }
+    after(mut g, 9, [WHIRL])
+    assert g.hero.act == .Whirl && g.hits == 4
+    // it gives no rage back, or it would never end
+    after(mut g, 200, [WHIRL])
+    assert g.hero.act != .Whirl && g.hero.rage < WHIRL_BEGINS
+    let h = alone()
+    after(mut h, 3, [WHIRL])
+    assert h.hero.act == .Free
+}
+test "a leap goes to the arrow, at most six metres, over rocks but not through trunks, and throws down what is there" {
+    let g = alone()
+    g.hero.rage = 100.0
+    let k = beside(mut g, .Hound, 4.0, 0.6, .Circles)
+    let from = g.hero.at
+    at_place(mut g, 1, [LEAP], from.plus(kit.vec3(4.0, 0.0, 0.0)))
+    assert g.hero.act == .Leap && g.hero.rage == 70.0
+    at_place(mut g, 60, [], from)
+    assert (g.hero.at.x - from.x - 4.0).abs() < 0.5
+    assert g.foes[k].health < 46.0 && g.hits == 1
+    for n in 0..24u32 {
+        let h = alone()
+        h.hero.rage = 100.0
+        let a = n.to_f32() * 0.2618
+        at_place(mut h, 1, [LEAP], h.hero.at.plus(kit.vec3(a.cos(), 0.0, a.sin()).times(30.0)))
+        assert h.hero.to.far_from(h.hero.from) <= LEAP_FAR + 0.01 && h.ground.clear(h.hero.to.x, h.hero.to.z, HERO_WIDE - 0.02) && h.ground.open_air(h.hero.from, h.hero.to, 0.2)
+    }
+}
+test "the axe strikes once out and once home, and comes back wherever he goes" {
+    let g = alone()
+    let k = beside(mut g, .Thrower, 4.0, 0.0, .Hurt)
+    g.foes[k].health = 500.0
+    let place = g.foes[k].at
+    at_place(mut g, 1, [THROW], place)
+    for _ in 0..400u32 { if g.hero.axe.is_none() && g.hits > 0 { break } ; g.foes[k].at = place ; at_place(mut g, 1, [LEFT], place) }
+    assert g.hits == 2 && g.hero.axe.is_none()
+}
+test "a sip heals once, three are in the flask, and a hearth stone fills it" {
+    let g = alone()
+    g.hero.health = 10.0
+    for n in 0..5u32 { after(mut g, 1, [DRINK]) ; after(mut g, 60, []) ; assert g.hero.sips == SIPS - std.num.min(n + 1, 3) || g.hero.health == HERO_HEALTH }
+    assert g.hero.sips == 0 && g.hero.health == HERO_HEALTH
+    let w = empty(1, 0, world.hearths()[0].plus(kit.vec3(0.0, 0.0, -1.2)), true, .None)
+    w.begun = true ; w.state = .Playing ; w.hero.sips = 0 ; w.hero.health = 5.0
+    after(mut w, 2, [])
+    assert w.hearth.is_some() && w.hero.sips == SIPS && w.hero.health == HERO_HEALTH
+}
+test "rootlings sleep under the earth until he comes, climb out, and claw at most three at a time" {
+    let g = begins(4, 0)
+    g.begun = true ; g.state = .Playing
+    after(mut g, 30, [])
+    for f in g.foes { assert !f.awake() }
+    g.hero.at = kit.vec3(-41.0, 0.0, 0.6)
+    g.hero.health = 100000.0
+    let most: u32 = 0
+    for _ in 0..900u32 { after(mut g, 1, []) ; let n: u32 = 0 ; for f in g.foes { if f.act == .Claws { n += 1 } } ; most = std.num.max(most, n) }
+    assert most >= 2 && most <= 3 && g.bites > 3
+}
+test "a splinter flies at him, a trunk stops it, and a roll goes through it" {
+    let g = alone()
+    let hand = g.hero.at.plus(kit.vec3(5.0, 1.0, 0.0))
+    g.shots.push(Shot { at: hand, was: hand, go: kit.vec3(-0.2, 0.0, 0.0), since: 0, harm: 13.0, stuck: 0 })
+    after(mut g, 30, [])
+    assert g.bites == 1 && g.shots.len() == 0
+    let h = alone()
+    let b = h.ground.blocks[0]
+    let far = kit.vec3(b.ax + 3.0, 1.0, b.az)
+    h.hero.at = kit.vec3(b.ax - 2.0, 0.0, b.az + 1.0)
+    h.shots.push(Shot { at: far, was: far, go: kit.vec3(-0.2, 0.0, 0.0), since: 0, harm: 13.0, stuck: 0 })
+    after(mut h, 30, [])
+    assert h.bites == 0 && h.shots.len() == 1 && h.shots[0].stuck > 0
+    // also when he stands right behind the trunk
+    h.hero.at = kit.vec3(b.ax - b.r - HERO_WIDE, 0.0, b.az)
+    h.shots = [Shot { at: far, was: far, go: kit.vec3(-0.2, 0.0, 0.0), since: 0, harm: 13.0, stuck: 0 }]
+    after(mut h, 40, [])
+    assert h.bites == 0
+    // and a roll through it
+    let r = alone()
+    r.shots.push(Shot { at: r.hero.at.plus(kit.vec3(3.0, 1.0, 0.0)), was: r.hero.at, go: kit.vec3(-0.2, 0.0, 0.0), since: 0, harm: 13.0, stuck: 0 })
+    after(mut r, 5, [])
+    after(mut r, 30, [DODGE, RIGHT])
+    assert r.bites == 0 && r.hero.health == HERO_HEALTH
+}
+test "who strikes one of them in its sleep wakes them all" {
+    let g = begins(4, 0)
+    g.begun = true ; g.state = .Playing
+    let place = kit.Vec3 {}
+    for n in 0..g.foes.len() { if g.foes[n].name == .Splitjaw { place = g.foes[n].at ; g.hero.at = place.plus(kit.vec3(6.2, 0.0, 2.9)) } }
+    g.eye.jump_to(g.hero.at)
+    at_place(mut g, 1, [THROW], place)
+    at_place(mut g, 60, [], place)
+    assert g.hits >= 1
+    for f in g.foes { if f.pack == 7 { assert f.act != .Waits } }
+}
+test "no leap and no axe goes through the walls of the cave" {
+    let g = empty(1, 0, kit.vec3(84.0, 0.0, -8.6), true, .None)
+    // the side chamber lies behind the rock
+    assert g.ground.leaves(kit.vec3(84.0, 0.0, -8.6), kit.vec3(89.5, 0.0, -11.0)) && !g.ground.open_air(kit.vec3(84.0, 0.0, -8.6), kit.vec3(89.5, 0.0, -11.0), 0.1)
+    g.begun = true ; g.state = .Playing ; g.hero.rage = 100.0
+    at_place(mut g, 1, [LEAP], kit.vec3(89.8, 0.0, -11.0))
+    assert !g.ground.leaves(g.hero.from, g.hero.to)
+}
+test "who fell stands up at the last hearth stone, the dead stay dead and the others are whole and asleep" {
+    let g = begins(4, 0)
+    g.begun = true ; g.state = .Playing
+    g.hearth = .Some(0)
+    g.woken[0] = true ; g.woken[1] = true
+    for n in 0..g.foes.len() { if g.foes[n].pack == 0 { g.foes[n].begin(.Dead) } else if g.foes[n].pack == 1 { g.foes[n].begin(.Comes) ; g.foes[n].health = 1.0 } }
+    let many = g.foes.len()
+    stands_up(mut g)
+    assert g.hero.at.far_from(world.hearths()[0]) < 2.0 && g.foes.len() == many && g.woken[0] && !g.woken[1]
+    for f in g.foes { if f.pack == 0 { assert f.act == .Dead } else if f.pack == 1 { assert f.act == .Under && f.health == f.most } }
+}
+test "the dead don't lie in each other" {
+    let g = alone()
+    for (x, z) in [(1.2f32, 0.0f32), (1.25, 0.1), (1.3, -0.1)] { let k = beside(mut g, .Hound, x, z, .Circles) ; let _ = g.foes[k].hit(1000.0, kit.Vec3 {}, false, 1) }
+    after(mut g, 60, [])
+    for a in 0..3u64 { for b in 0..a { assert g.foes[a].at.far_from(g.foes[b].at) > 0.7 } }
+}
+test "the same seed and the same keys give the same fight, and it is one" {
+    let plays: Vec<Play> = []
+    for level in [0u32, 2] {
+        let g = on_stage(POSED, level, .None)
+        g.begun = true ; g.state = .Playing
+        let place = g.hero.at.plus(kit.vec3(1.0, 0.0, 0.6))
+        at_place(mut g, 60, [HIT], place)
+        at_place(mut g, 500, [HIT, RIGHT], place)
+        plays.push(g)
+    }
+    let (a, b) = (plays[0].clone(), plays[1].clone())
+    assert a.hits > 2 && a.hits == b.hits && a.hero.at == b.hero.at && a.hero.health == b.hero.health
+    for n in 0..a.foes.len() { assert a.foes[n].at == b.foes[n].at && a.foes[n].health == b.foes[n].health }
+}
+test "hours don't stop it, nor the largest seed" {
+    let g = begins(std.u64.MAX, 0)
+    g.begun = true ; g.state = .Playing
+    g.ticks = 1000000 ; g.clock = 900000
+    after(mut g, 200, [RIGHT])
+    assert g.hero.at.x > -58.0
+    let _ = varied(std.u32.MAX, 0.1)
+}
+test "a cave crawler flees a burning fire bowl, and approaches when the bowl is out" {
+    let g = empty(1, 0, kit.vec3(75.5, 0.0, -5.8), true, .None)
+    g.begun = true ; g.state = .Playing
+    // bowl 0 sits at (73, -6): put the crawler inside its light
+    let f = foe(.Crawler, .None, 7, 0, kit.vec3(74.8, 0.0, -5.8))
+    f.begin(.Comes) ; f.since = 20 ; f.wait = 500
+    g.foes.push(f)
+    after(mut g, 8, [])
+    assert g.foes[0].act == .Flees
+    let far_lit = g.foes[0].at.far_from(world.bowls()[0])
+    after(mut g, 20, [])
+    assert g.foes[0].at.far_from(world.bowls()[0]) > far_lit
+    // when all bowls are out (and hero stands far enough not to relight bowl 0), a crawler does not flee
+    let h = empty(1, 0, kit.vec3(77.0, 0.0, -5.8), true, .None)
+    h.begun = true ; h.state = .Playing
+    h.bowls = [false, false, false, false, false, false]
+    let c = foe(.Crawler, .None, 7, 0, kit.vec3(74.8, 0.0, -5.8))
+    c.begin(.Comes) ; c.since = 20 ; c.wait = 500
+    h.foes.push(c)
+    after(mut h, 10, [])
+    assert !h.bowls[0] && h.foes[0].act != .Flees
+}
+test "a dying sporeback bursts into a toxic cloud that hurts both him and nearby monsters" {
+    let g = alone()
+    let sp = beside(mut g, .Sporeback, 1.8, 0.0, .Comes)
+    let cr = beside(mut g, .Crawler, 3.0, 0.0, .Comes)
+    g.foes[cr].health = 100.0
+    assert g.foes[sp].hit(500.0, kit.RIGHT, true, 1)
+    assert g.foes[sp].act == .Bursts && g.clouds.len() == 0
+    // after 32 steps the cloud pops out; after 58 steps the body settles into Dead
+    after(mut g, 35, [])
+    assert g.clouds.len() == 1 && g.hero.health < HERO_HEALTH && g.bites == 0 && g.foes[cr].health < 100.0
+    after(mut g, 30, [])
+    assert g.foes[sp].act == .Dead
+    // clouds still retire after Won/Lost without applying damage
+    g.state = .Won
+    let hp_won = g.hero.health
+    after(mut g, 250, [])
+    assert g.clouds.len() == 0 && g.hero.health == hp_won
+}
+test "his lantern lights an unlit cave fire bowl when he comes beside it" {
+    let g = empty(1, 0, world.bowls()[5].plus(kit.vec3(-1.8, 0.0, 0.0)), true, .None)
+    g.begun = true ; g.state = .Playing
+    assert !g.bowls[5]
+    after(mut g, 2, [])
+    assert g.bowls[5]
+}
+test "a cave crawler facing straight into a burning bowl turns away and flees" {
+    let g = empty(1, 0, kit.vec3(74.0, 0.0, -6.0), true, .None)
+    g.begun = true ; g.state = .Playing
+    let f = foe(.Crawler, .None, 7, 0, kit.vec3(76.0, 0.0, -6.0))
+    f.begin(.Comes) ; f.since = 20 ; f.wait = 500
+    f.way = kit.vec3(-1.0, 0.0, 0.0)
+    g.foes.push(f)
+    after(mut g, 20, [])
+    assert g.foes[0].act == .Flees && g.foes[0].at.x > 76.5
+}
+test "hit-stop pauses do not drop spore-cloud damage pulses before expiry" {
+    let plain_run = alone()
+    let paused_run = alone()
+    let p_cr = beside(mut plain_run, .Crawler, 1.5, 0.0, .Comes)
+    let h_cr = beside(mut paused_run, .Crawler, 1.5, 0.0, .Comes)
+    plain_run.foes[p_cr].health = 500.0 ; paused_run.foes[h_cr].health = 500.0
+    plain_run.hero.health = 500.0 ; paused_run.hero.health = 500.0
+    let c_at = plain_run.foes[p_cr].at
+    plain_run.clouds.push(Cloud { at: c_at, when: plain_run.clock, next: plain_run.clock + 1, radius: 3.1 })
+    paused_run.clouds.push(Cloud { at: c_at, when: paused_run.clock, next: paused_run.clock + 1, radius: 3.1 })
+    after(mut plain_run, 250, [])
+    after(mut paused_run, 100, [])
+    paused_run.still = 24
+    after(mut paused_run, 180, [])
+    assert plain_run.clouds.len() == 0 && paused_run.clouds.len() == 0
+    assert plain_run.foes[p_cr].health == paused_run.foes[h_cr].health && paused_run.foes[h_cr].health < 400.0
+}
+test "the cave lantern is kept even with a three-light cap at both zooms" {
+    for away in [11.5f32, 18.0] {
+        let g = on_stage(CAVE, 1, .None)
+        g.eye.away = away ; g.eye.wants = away ; g.eye.jump_to(g.hero.at)
+        let p = kit.Picture.new()
+        show(g, mut p)
+        let kept: u32 = 0
+        for l in p.lamps { if l.keep { kept += 1 } }
+        assert kept == 1 && p.lamps.len() >= 3
+        // with all fire bowls extinguished, only the kept lantern remains
+        g.bowls = [false, false, false, false, false, false]
+        let q = kit.Picture.new()
+        show(g, mut q)
+        assert q.lamps.len() == 1 && q.lamps[0].keep
+    }
+}

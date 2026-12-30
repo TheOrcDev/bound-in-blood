@@ -1,0 +1,111 @@
+/// The ground one can walk on: an outline and what is solid in it, from the world. Everything that walks is a disc.
+namespace game
+
+pub struct Ground { blocks: Vec<world.Block>, edge: Vec<(f32, f32)> }
+/// All of the world, or only the clearing, for pictures and tests.
+fn Ground.new(whole: bool) -> Ground { if whole { Ground { blocks: world.blocks(), edge: world.edge() } } else { Ground { blocks: world.clearing_blocks(), edge: world.clearing_edge() } } }
+/// Whether a disc has room there.
+fn Ground.clear(g: Ground, x: f32, z: f32, r: f32) -> bool {
+    if !g.inside(x, z) { return false }
+    for b in g.blocks { let (px, pz) = on_line(x, z, b.ax, b.az, b.bx, b.bz) ; let most = b.r + r ; if (x - px) * (x - px) + (z - pz) * (z - pz) < most * most { return false } }
+    let n = g.edge.len()
+    for i in 0..n { let ((ax, az), (bx, bz)) = (g.edge[i], g.edge[(i + 1) % n]) ; let (px, pz) = on_line(x, z, ax, az, bx, bz) ; if (x - px) * (x - px) + (z - pz) * (z - pz) < r * r { return false } }
+    true
+}
+
+/// The nearest place to x, z on the line from a to b.
+fn on_line(x: f32, z: f32, ax: f32, az: f32, bx: f32, bz: f32) -> (f32, f32) {
+    let (dx, dz) = (bx - ax, bz - az)
+    let far = dx * dx + dz * dz
+    let k: f32 = if far > 0.000001 { (((x - ax) * dx + (z - az) * dz) / far).clamp(0.0, 1.0) } else { 0.0 }
+    (ax + dx * k, az + dz * k)
+}
+fn Ground.inside(g: Ground, x: f32, z: f32) -> bool {
+    let (in_it, n) = (false, g.edge.len())
+    for i in 0..n {
+        let ((ax, az), (bx, bz)) = (g.edge[i], g.edge[(i + 1) % n])
+        if (az > z) != (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax { in_it = !in_it }
+    }
+    in_it
+}
+/// Out of everything solid, and back into the outline.
+fn Ground.free(g: Ground, at: kit.Vec3, r: f32) -> kit.Vec3 {
+    let (x, z) = (at.x, at.z)
+    for _ in 0..3u32 {
+        let clear = true
+        for b in g.blocks {
+            let most = b.r + r
+            let (px, pz) = on_line(x, z, b.ax, b.az, b.bx, b.bz)
+            let (dx, dz) = (x - px, z - pz)
+            let far = dx * dx + dz * dz
+            if far >= most * most { continue }
+            clear = false
+            let long = far.sqrt()
+            if long > 0.0001 { x = px + dx / long * most ; z = pz + dz / long * most } else { x = px + most }
+        }
+        let n = g.edge.len()
+        let (near, qx, qz, ex, ez): (f32, f32, f32, f32, f32) = (1.0e9, x, z, 1.0, 0.0)
+        for i in 0..n {
+            let ((ax, az), (bx, bz)) = (g.edge[i], g.edge[(i + 1) % n])
+            let (px, pz) = on_line(x, z, ax, az, bx, bz)
+            let far = (x - px) * (x - px) + (z - pz) * (z - pz)
+            if far < near { near = far ; qx = px ; qz = pz ; ex = bx - ax ; ez = bz - az }
+        }
+        let is_in = g.inside(x, z)
+        if !is_in || near < r * r {
+            clear = false
+            let long = near.sqrt()
+            // inwards: away from the line while one is inside, over it when one is outside
+            let way: f32 = if is_in { 1.0 } else { -1.0 }
+            if long > 0.0001 { let (nx, nz) = ((x - qx) / long * way, (z - qz) / long * way) ; x = qx + nx * r ; z = qz + nz * r } else {
+                // exactly on the line: square to it, to whichever side is inside
+                let side = kit.vec3(ez, 0.0, -ex).unit()
+                let way: f32 = if g.inside(qx + side.x * 0.02, qz + side.z * 0.02) { 1.0 } else { -1.0 }
+                x = qx + side.x * r * way
+                z = qz + side.z * r * way
+            }
+        }
+        if clear { break }
+    }
+    kit.vec3(x, 0.0, z)
+}
+/// A step of a disc, never further than half its size at once, so it goes through nothing.
+fn Ground.go(g: Ground, at: kit.Vec3, by: kit.Vec3, r: f32) -> kit.Vec3 {
+    let parts = (by.length() / (r * 0.5)).ceil().clamp(1.0, 12.0)
+    let place = at
+    for _ in 0..parts.to_u32() { place = g.free(place.plus(by.times(1.0 / parts)).level(), r) }
+    place
+}
+/// How near two straight lines on the ground come to each other, squared.
+fn between_lines(a: kit.Vec3, b: kit.Vec3, k: world.Block) -> f32 {
+    let (dx, dz, ex, ez) = (b.x - a.x, b.z - a.z, k.bx - k.ax, k.bz - k.az)
+    let cross = dx * ez - dz * ex
+    if cross.abs() > 0.000001 {
+        let (t, u) = (((k.ax - a.x) * ez - (k.az - a.z) * ex) / cross, ((k.ax - a.x) * dz - (k.az - a.z) * dx) / cross)
+        if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 { return 0.0 }
+    }
+    let least: f32 = 1.0e9
+    for (x, z) in [(a.x, a.z), (b.x, b.z)] { let (px, pz) = on_line(x, z, k.ax, k.az, k.bx, k.bz) ; least = least.min((x - px) * (x - px) + (z - pz) * (z - pz)) }
+    for (x, z) in [(k.ax, k.az), (k.bx, k.bz)] { let (px, pz) = on_line(x, z, a.x, a.z, b.x, b.z) ; least = least.min((x - px) * (x - px) + (z - pz) * (z - pz)) }
+    least
+}
+/// Whether a straight walk is free, for a disc of this size.
+fn Ground.straight(g: Ground, from: kit.Vec3, to: kit.Vec3, r: f32) -> bool {
+    for b in g.blocks { if between_lines(from, to, b) < (b.r + r) * (b.r + r) * 0.98 { return false } }
+    let n = g.edge.len()
+    for i in 0..n { let ((ax, az), (bx, bz)) = (g.edge[i], g.edge[(i + 1) % n]) ; if between_lines(from, to, world.Block { ax, az, bx, bz, r: 0.0, high: true }) < r * r * 0.5 { return false } }
+    true
+}
+/// Whether the straight line crosses the outline of the ground.
+fn Ground.leaves(g: Ground, from: kit.Vec3, to: kit.Vec3) -> bool {
+    let n = g.edge.len()
+    for i in 0..n { let ((ax, az), (bx, bz)) = (g.edge[i], g.edge[(i + 1) % n]) ; if between_lines(from, to, world.Block { ax, az, bx, bz, r: 0.0, high: true }) < 0.0001 { return true } }
+    false
+}
+/// Where the outline is rock and not only the end of the wood.
+const CAVE_FROM: f32 = 65.0
+/// Whether something thrown flies that far: only what is high stops it, and in the cave its walls.
+fn Ground.open_air(g: Ground, from: kit.Vec3, to: kit.Vec3, r: f32) -> bool {
+    for b in g.blocks { if b.high && between_lines(from, to, b) < (b.r + r) * (b.r + r) { return false } }
+    !(from.x.max(to.x) > CAVE_FROM && g.leaves(from, to))
+}

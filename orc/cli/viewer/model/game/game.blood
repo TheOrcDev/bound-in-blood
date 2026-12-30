@@ -1,0 +1,25 @@
+/// One model where its file puts it, in even light, with nothing round it. The tools move the camera, and take the model
+/// away once, to see what of a picture is the model.
+namespace game
+
+const HIDE: u32 = 0
+
+pub struct Play { hidden: bool = false }
+
+impl kit.Game for Play {
+    fn about() -> kit.About { kit.about("A model").model("model.glb").action("hide", []) }
+    fn meshes(_level: u32) -> Vec<kit.Mesh> { [] }
+    fn start(_seed: u64, _level: u32) -> Play { Play {} }
+    fn step(mut g: Play, i: kit.Input, mut s: kit.Sound) { g.hidden = i.holds(HIDE) }
+    fn draw(g: Play, mut p: kit.Picture) {
+        p.sky = kit.rgb(0x8FA3B5)
+        p.horizon = kit.rgb(0xAEBBC6)
+        p.clouds = 0.0
+        p.sun = kit.vec3(-0.45, 0.8, -0.6)
+        p.shade = 0.6
+        if !g.hidden { p.add(kit.Thing { shape: .Model(0), at: kit.vec3(0.0, 0.0, 0.0) }) }
+    }
+    fn state(_g: Play) -> kit.State { .Playing }
+    fn numbers(_g: Play, mut _n: kit.Numbers) {}
+    fn auto(_g: Play) -> Option<kit.Moves> { .None }
+}

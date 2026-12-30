@@ -1,0 +1,114 @@
+/// What is heard. The files are worked out by sound/make.mjs, beside this game's folder.
+namespace game
+
+const SWISH: u32 = 0
+const SWOOP: u32 = 1
+const CHOP: u32 = 2
+const CLEAVE: u32 = 3
+const GUSH: u32 = 4
+const BONE: u32 = 5
+const GROWL: u32 = 6
+const SNARL: u32 = 7
+const YELP: u32 = 8
+const WHINE: u32 = 9
+const BITES: u32 = 10
+const FOOT: u32 = 11
+const TUMBLE: u32 = 12
+const OOF: u32 = 13
+const FALL: u32 = 14
+const DRUM: u32 = 15
+const JUMP: u32 = 16
+const SLAM: u32 = 17
+const HURL: u32 = 18
+const CATCH: u32 = 19
+const DRINKS: u32 = 20
+const ROARS: u32 = 21
+const RISE: u32 = 22
+const CHITTER: u32 = 23
+const EMBER: u32 = 24
+const SCREECH: u32 = 25
+const BLOAT: u32 = 26
+const BURST: u32 = 27
+const S_AMBER: u32 = 28
+const S_DROP: u32 = 29
+const S_GOLD: u32 = 30
+const S_WEAR: u32 = 31
+const S_LID: u32 = 32
+const S_MELT: u32 = 33
+const S_LEVEL: u32 = 34
+const S_PAGE: u32 = 35
+const WOOD: u32 = 36
+const CAVERN: u32 = 37
+/// Three pieces: walking, a fight, the great ones. Which of them how much: `Play.tunes`.
+const MUSIC: u32 = 38
+
+fn sounds(move a: kit.About) -> kit.About {
+    for name in ["swish", "swoop", "chop", "cleave", "gush", "bone", "growl", "snarl", "yelp", "whine", "bite", "step", "tumble", "oof", "fall", "drum", "jump", "slam", "hurl", "catch", "drink", "roar", "rise", "chitter", "ember", "screech", "bloat", "burst", "amber", "drop", "gold", "wear", "lid", "melt", "level", "page"] { a = a.sound_file("a_$name", "s_$name.wav") }
+    a.loop_part("a_wood", "s_wood.mp3", 0.144, 16.0)
+        .loop_part("a_cave", "s_cave.mp3", 0.144, 16.0)
+        .loop_part("a_music", "s_calm.mp3", 0.144, 52.8)
+        .loop_part("a_fight", "s_fight.mp3", 0.144, 34.56)
+        .loop_part("a_great", "s_great.mp3", 0.144, 51.84)
+}
+/// Never twice the same: a small step up or down, by the clock.
+fn varied(clock: u32, much: f32) -> f32 { 1.0 + much * (((clock % 17) * 7919 % 17).to_f32() / 8.0 - 1.0) }
+/// Which piece is wanted, and a step towards it: into a fight within half a second, out of it slowly, and not at once.
+fn tunes(mut g: Play) {
+    let (near, great) = (false, false)
+    if g.begun && (g.state == .Playing) && g.hero.act != .Dead {
+        for f in g.foes {
+            if f.act == .Dead || !f.awake() { continue }
+            let far = f.at.far_from(g.hero.at)
+            if (f.name != .None || f.kind == .Troll) && far < 20.0 { great = true } else if far < 12.0 { near = true }
+        }
+    }
+    if great { g.tense = 200 ; g.grim = true } else if near && g.tense < 150 { g.tense = 150 ; g.grim = false } else if g.tense > 0 { g.tense -= 1 }
+    let wants: u64 = if g.tense == 0 { 0 } else if g.grim { 2 } else { 1 }
+    for k in 0..3u64 { g.tunes[k] = if k == wants { (g.tunes[k] + (if k == 0 { 0.008f32 } else { 0.035 })).min(1.0) } else { (g.tunes[k] - 0.012).max(0.0) } }
+}
+fn heard(g: Play, mut s: kit.Sound) {
+    let (h, v) = (g.heard, varied(g.ticks, 0.07))
+    let cave_k = ((g.hero.at.x - 61.0) / 9.0).clamp(0.0, 1.0)
+    let cave_s = cave_k * cave_k * (3.0 - 2.0 * cave_k)
+    if cave_s < 0.99 { s.hold(.Own(WOOD), kit.How { loud: 0.32 * (1.0 - cave_s) }) }
+    if cave_s > 0.01 { s.hold(.Own(CAVERN), kit.How { loud: 0.34 * cave_s }) }
+    for k in 0..3u64 { if g.tunes[k] > 0.004 { s.hold(.Own(MUSIC + k.to_u32()), kit.How { loud: (if k == 0 { 0.20f32 } else { 0.24 }) * g.tunes[k].sqrt() }) } }
+    if h.swing == 3 { s.play(.Own(SWOOP), kit.How { loud: 0.55, pitch: v }) } else if h.swing > 0 { s.play(.Own(SWISH), kit.How { loud: 0.38, pitch: v * (if h.swing == 1 { 1.0f32 } else { 1.1 }) }) }
+    if h.hit == 3 { s.play(.Own(CLEAVE), kit.How { loud: 1.0, pitch: v }) } else if h.hit > 0 { s.play(.Own(CHOP), kit.How { loud: 0.85, pitch: v }) }
+    if h.hit > 0 {
+        s.play(.Own(GUSH), kit.How { loud: 0.45, pitch: v })
+        if h.small { if h.died > 0 { s.play(.Own(BONE), kit.How { loud: 0.7, pitch: v * 1.2 }) } ; s.play(.Own(CHITTER), kit.How { loud: 0.5, pitch: v, at: .Some(h.at) }) }
+        else if h.died > 0 { s.play(.Own(WHINE), kit.How { loud: 0.6, pitch: v, at: .Some(h.at) }) ; s.play(.Own(BONE), kit.How { loud: 0.6, pitch: v }) }
+        else { s.play(.Own(YELP), kit.How { loud: 0.45, pitch: v, at: .Some(h.at) }) }
+    }
+    if h.bite { s.play(.Own(BITES), kit.How { loud: 0.8, pitch: v }) ; s.play(.Own(OOF), kit.How { loud: 0.7 }) }
+    if h.poison { s.play(.Own(OOF), kit.How { loud: 0.65, pitch: v }) }
+    if h.growl { s.play(.Own(GROWL), kit.How { loud: 0.65, pitch: v, at: .Some(h.at) }) }
+    if h.leap { s.play(.Own(SNARL), kit.How { loud: 0.75, pitch: v, at: .Some(h.at) }) }
+    if h.roll { s.play(.Own(TUMBLE), kit.How { loud: 0.5, pitch: v }) }
+    if h.foot { s.play(.Own(FOOT), kit.How { loud: 0.26, pitch: varied(g.ticks, 0.12) }) }
+    if h.jump { s.play(.Own(JUMP), kit.How { loud: 0.6, pitch: v }) }
+    if h.slam { s.play(.Own(SLAM), kit.How { loud: 1.0, pitch: v }) }
+    if h.throws { s.play(.Own(HURL), kit.How { loud: 0.6, pitch: v }) }
+    if h.caught { s.play(.Own(CATCH), kit.How { loud: 0.55, pitch: v }) }
+    if h.drink { s.play(.Own(DRINKS), kit.How { loud: 0.6 }) }
+    if h.roar { s.play(.Own(ROARS), kit.How { loud: 0.9 }) }
+    if h.rise { s.play(.Own(RISE), kit.How { loud: 0.6, pitch: v, at: .Some(h.at) }) ; s.play(.Own(CHITTER), kit.How { loud: 0.4, pitch: v * 1.1, at: .Some(h.at) }) }
+    if h.bone { s.play(.Own(BONE), kit.How { loud: 0.5, pitch: v, at: .Some(h.at) }) }
+    if h.hearth { s.play(.Own(EMBER), kit.How { loud: 0.7 }) }
+    if h.screech { s.play(.Own(SCREECH), kit.How { loud: 0.55, pitch: v, at: .Some(h.at) }) }
+    if h.bloat { s.play(.Own(BLOAT), kit.How { loud: 0.7, pitch: v, at: .Some(h.at) }) }
+    if h.burst { s.play(.Own(BURST), kit.How { loud: 0.95, pitch: v, at: .Some(h.at) }) }
+    if h.amber { s.play(.Own(S_AMBER), kit.How { loud: 0.45, pitch: varied(g.ticks, 0.10) }) }
+    if h.drop { s.play(.Own(S_DROP), kit.How { loud: 0.5, pitch: v, at: .Some(h.at) }) }
+    if h.gold { s.play(.Own(S_GOLD), kit.How { loud: 0.8 }) }
+    if h.wear { s.play(.Own(S_WEAR), kit.How { loud: 0.5, pitch: v }) }
+    if h.lid { s.play(.Own(S_LID), kit.How { loud: 0.75, at: .Some(h.at) }) }
+    if h.melt { s.play(.Own(S_MELT), kit.How { loud: 0.65, pitch: v }) }
+    if h.level { s.play(.Own(S_LEVEL), kit.How { loud: 0.85 }) }
+    if h.page { s.play(.Own(S_PAGE), kit.How { loud: 0.45, pitch: v }) }
+    if h.stomp { s.play(.Own(SLAM), kit.How { loud: 1.0, pitch: v * 0.72, at: .Some(h.at) }) }
+    if h.bellow { s.play(.Own(ROARS), kit.How { loud: 1.0, pitch: 0.55, at: .Some(h.at) }) }
+    if h.fell { s.play(.Own(FALL), kit.How { loud: 0.8 }) }
+    if g.ended == g.ticks && g.ticks > 0 { s.play(.Own(DRUM), kit.How { loud: 0.8, pitch: if g.state == .Won { 1.0 } else { 0.8 } }) }
+}

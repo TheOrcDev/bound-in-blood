@@ -1,0 +1,603 @@
+/// Bound in Blood. One barbarian, two axes, and what the roots have made of dead animals.
+///
+/// Up in the picture is -z, and the camera never turns. The rules are in hero.blood, foes.blood and ground.blood; gore.blood keeps the blood,
+/// picture.blood shows all of it, hud.blood has the words, heard.blood the sounds. The places come from the package `world`.
+namespace game
+
+const LEFT: u32 = 0
+const RIGHT: u32 = 1
+const AHEAD: u32 = 2
+const BACK: u32 = 3
+const STRIKE: u32 = 4
+const DODGE: u32 = 5
+const BEGIN: u32 = 6
+const RESTART: u32 = 7
+const WHIRL: u32 = 8
+const LEAP: u32 = 9
+const THROW: u32 = 10
+const DRINK: u32 = 11
+const ROAR: u32 = 12
+const HIT: u32 = 13
+const OPENS: u32 = 14
+const LEAVES: u32 = 15
+
+pub struct Play {
+    seed: u64
+    level: u32
+    begun: bool = false
+    state: kit.State = .Menu
+    /// Goes on while all stands still for a blow; `clock` doesn't.
+    ticks: u32 = 0
+    clock: u32 = 0
+    /// Steps for which everything stands still after a hit, and how much the camera shakes.
+    still: u32 = 0
+    /// Whether the last step was one in which all stood still, for a blow or for the bag. The picture then shows the figures as they are, and doesn't
+    /// go once more from the step before to this one.
+    stood: bool = false
+    shake: f32 = 0.0
+    shaken: u32 = 0
+    ended: u32 = 0
+    quiet: u32 = 0
+    /// Which packs are awake, the last hearth stone he woke, and how often he fell.
+    woken: Vec<bool>
+    /// The hearth stones that burn.
+    lit: Vec<bool>
+    /// The cave fire bowls that burn.
+    bowls: Vec<bool>
+    hearth: Option<u32> = .None
+    falls: u32 = 0
+    kills: u32 = 0
+    hits: u32 = 0
+    bites: u32 = 0
+    hero: Hero
+    foes: Vec<Foe>
+    shots: Vec<Shot>
+    clouds: Vec<Cloud>
+    ground: Ground
+    ways: Ways
+    gore: Gore
+    /// What to show once: where, what, and since when.
+    marks: Vec<Mark>
+    eye: Eye
+    /// What was pressed while all stood still: it counts as soon as it goes on.
+    kept: u32 = 0
+    aim: kit.Vec3 = kit.Vec3 {}
+    heard: Heard = Heard {}
+    /// What he has, what lies on the ground, which chests are open; how many things he has found, and how many died since the last.
+    goods: Goods
+    drops: Vec<Drop> = []
+    opened: Vec<bool>
+    finds: u32 = 0
+    dry: u32 = 0
+    note: Option<Note> = .None
+    /// Buttons that were down when the bag opened or closed: they count for nothing until they are let go.
+    stale: u32 = 0
+    /// The bag is open, and what the arrow is on in it.
+    bag_open: bool = false
+    spot: Spot = .None
+    /// He has rested at the stone he stands at. What the page keeps, and whether this game came out of that.
+    rested: bool = false
+    saved: str = ""
+    goes_on: bool = false
+    /// Something was kept, but it can't be read: a broken text, or one of a later version.
+    strange: bool = false
+    /// The button that is marked, whether it is asked if all may go, and where the arrow was.
+    chosen: u64 = 0
+    asks: bool = false
+    asked: u32 = 0
+    arrow_x: f32 = 0.0
+    arrow_y: f32 = 0.0
+    /// The Buried Stag is dead, and he has been told so. `far`: how far off the camera has to stand for a great one, 0 for none.
+    over: bool = false
+    far: f32 = 0.0
+    roots: Vec<Root> = []
+    /// How much one hears of each piece of music; how long a fight still counts as one, and whether it is one with a great one.
+    tunes: [f32; 3] = [1.0, 0.0, 0.0]
+    tense: u32 = 0
+    grim: bool = false
+}
+/// What happened in this step, for the sounds.
+@derive(Copy)
+pub struct Heard { swing: u32 = 0, hit: u32 = 0, died: u32 = 0, bite: bool = false, roll: bool = false, leap: bool = false, growl: bool = false, foot: bool = false, fell: bool = false,
+    jump: bool = false, slam: bool = false, throws: bool = false, caught: bool = false, drink: bool = false, roar: bool = false, rise: bool = false, bone: bool = false, small: bool = false, hearth: bool = false,
+    screech: bool = false, bloat: bool = false, burst: bool = false, poison: bool = false,
+    amber: bool = false, drop: bool = false, gold: bool = false, wear: bool = false, lid: bool = false, melt: bool = false, level: bool = false, page: bool = false, stomp: bool = false, bellow: bool = false, at: kit.Vec3 = kit.Vec3 {} }
+@derive(Copy, Eq)
+enum Shows { Slam, Roar, Grown }
+@derive(Copy)
+struct Mark { at: kit.Vec3, what: Shows, when: u32, way: kit.Vec3 = kit.Vec3 {} }
+
+/// `known`: the map of ways of the game before; it is the same world, and working it out takes a moment.
+fn empty(seed: u64, level: u32, at: kit.Vec3, whole: bool, known: Option<Ways>) -> Play {
+    let ground = Ground.new(whole)
+    let ways = if known is .Some(w) { w.clone() } else { Ways.new(ground) }
+    let at = ground.free(at, HERO_WIDE)
+    Play { seed, level, hero: hero_at(at), foes: [], shots: [], clouds: [], ways, woken: Vec.filled(packs().len(), false), lit: [false, false, false, false], bowls: [true, true, true, true, true, false], ground, gore: Gore.new(), marks: [], eye: Eye.new(at), goods: Goods.new(), opened: [false, false, false, false] }
+}
+fn begins(seed: u64, level: u32) -> Play { begins_with(seed, level, .None) }
+fn begins_with(seed: u64, level: u32, known: Option<Ways>) -> Play {
+    if staged(seed) { return on_stage(seed, level, known) }
+    let g = empty(seed, level, world.start(), true, known)
+    g.hero.way = kit.RIGHT
+    g.foes = all_foes(seed, g.ground)
+    g
+}
+
+impl kit.Game for Play {
+    fn about() -> kit.About {
+        let a = kit.about("Bound in Blood").mouse(.Point).even()
+            .action("left", ["KeyA", "ArrowLeft"])
+            .action("right", ["KeyD", "ArrowRight"])
+            .action("ahead", ["KeyW", "ArrowUp"])
+            .action("back", ["KeyS", "ArrowDown"])
+            .action("strike", ["Mouse0"])
+            .action("dodge", ["Space"])
+            .action("begin", ["Enter"])
+            .action("restart", ["KeyR"])
+            .action("whirl", ["Mouse2", "KeyK"])
+            .action("leap", ["KeyQ"])
+            .action("throw", ["KeyE"])
+            .action("drink", ["Digit1"])
+            .action("roar", ["KeyF"])
+            .action("hit", ["KeyJ"])
+            .action("bag", ["KeyI", "KeyB"])
+            .action("leaves", ["Escape"])
+            .model("axe.glb").model("flask.glb").model("splinter.glb")
+        for file in GEAR { a = a.model(file) }
+        for file in world.models() { a = a.model(file) }
+        sounds(a)
+    }
+    fn early() -> Vec<str> { first_files() }
+    fn later() -> Vec<str> { later_files() }
+    fn figures() -> Vec<str> { ["troll.glb", "troll-far.glb", "stag.glb", "barbarian.glb", "hound.glb", "splitjaw.glb", "rootling.glb", "thrower.glb", "crawler.glb", "sporeback.glb", "hound-far.glb", "rootling-far.glb", "thrower-far.glb", "crawler-far.glb"] }
+    fn meshes(level: u32) -> Vec<kit.Mesh> {
+        let out = gore_meshes()
+        for m in world.meshes(level) { out.push(m.clone()) }
+        out
+    }
+    fn start(seed: u64, level: u32) -> Self { begins(seed, level) }
+
+    fn step(mut g: Self, i: kit.Input, mut s: kit.Sound) {
+        g.ticks += 1
+        let clock = g.clock
+        g.heard = Heard {}
+        let since = g.ticks - g.ended
+        let on = i.pressed(BEGIN) || i.pressed(STRIKE) || i.pressed(DODGE)
+        // the buttons first: they stand on the first screen, after a fall and after the end (menu.blood)
+        if menu_step(mut g, i) {}
+        else if staged(g.seed) && (i.pressed(RESTART) || ((g.state == .Lost || g.state == .Won) && since > 60 && on)) { begins_anew(mut g, false)
+        } else if !g.begun {
+            // any key but Escape begins. The click that does it is no blow and sends him nowhere
+            if i.now.held & (kit.holding([LEAVES]) ^ std.u32.MAX) != 0 && !g.goes_on {
+                g.begun = true
+                g.state = .Playing
+                if !staged(g.seed) { g.stale = i.now.held & kit.holding([STRIKE, WHIRL, DODGE, BEGIN]) }
+            }
+        } else if g.bag_open {
+            if i.pressed(OPENS) || i.pressed(LEAVES) { g.bag_open = false ; g.heard.page = true ; g.stale = i.now.held } else { bag_step(mut g, i) }
+        } else if i.pressed(OPENS) && g.state == .Playing && g.hero.act != .Dead {
+            g.bag_open = true
+            g.kept = 0
+            g.spot = .None
+            g.heard.page = true
+        } else { fight(mut g, i) }
+        // the whole Stag has to fit into the picture, and the troll too
+        let wide: f32 = 0.0
+        for f in g.foes { if f.awake() && f.act != .Dead && f.at.far_from(g.hero.at) < 24.0 { if f.kind == .Stag { wide = FOR_STAG } else if f.kind == .Troll { wide = wide.max(FOR_TROLL) } } }
+        if wide != g.far { g.eye.wants = if wide > 0.0 { wide } else { 11.5 } }
+        g.far = wide
+        g.eye.most = wide.max(18.0)
+        // and it stands a little between him and the great one, never so far that he leaves the middle
+        let on = g.hero.at
+        for f in g.foes { if (f.kind == .Stag || f.kind == .Troll) && f.awake() && f.act != .Dead && f.at.far_from(g.hero.at) < 24.0 { on = between_them(g.hero.at, f.at, f.kind == .Stag) } }
+        g.eye.step(on, i.now.wheel)
+        g.stood = g.clock == clock
+        tunes(mut g)
+        heard(g, mut s)
+    }
+    fn state(g: Self) -> kit.State { g.state }
+    fn save(g: Self) -> str { g.saved.clone() }
+    fn load(mut g: Self, text: str) { if !goes_on(mut g, text) && text.len() > 0 && !staged(g.seed) { g.strange = true } }
+    fn numbers(g: Self, mut n: kit.Numbers) {
+        n.place("hero", g.hero.at)
+        n.number("health", g.hero.health)
+        n.number("rage", g.hero.rage)
+        n.count("sips", g.hero.sips.to_i64())
+        n.count("falls", g.falls.to_i64())
+        n.count("hearth", if g.hearth is .Some(k) { k.to_i64() + 1 } else { 0 })
+        n.count("kills", g.kills.to_i64())
+        n.count("hits", g.hits.to_i64())
+        n.count("bites", g.bites.to_i64())
+        let alive: i64 = 0
+        let near: i64 = 0
+        for f in g.foes { if f.act != .Dead { alive += 1 ; if f.awake() { near += 1 } } }
+        n.count("alive", alive)
+        n.count("awake", near)
+        n.count("shots", g.shots.len().to_i64())
+        n.flag("axe.away", g.hero.axe.is_some())
+        n.flag("rolling", g.hero.act == .Roll)
+        n.flag("striking", g.hero.act is .Blow(_))
+        n.count("stains", g.gore.stains.len().to_i64())
+        n.place("foe", if g.foes.len() > 0 { g.foes[0].at } else { kit.Vec3 {} })
+        for (k, name) in [(0u64, "one"), (1, "two"), (2, "three"), (3, "four")] {
+            let there = k < g.foes.len()
+            n.place(name, if there { g.foes[k].at } else { kit.Vec3 {} })
+            n.count("$name.does", if there { match g.foes[k].act { .Comes => 0i64, .Circles => 1, .Crouches => 2, .Leaps => 3, .Lies => 4, .Hurt => 5, .Dead => 6, _ => 7 } } else { -1 })
+            n.count("$name.since", if there { g.foes[k].since.to_i64() } else { 0 })
+        }
+        n.count("does", match g.hero.act { .Free => 0i64, .Blow(k) => 1 + k.to_i64(), .Roll => 4, .Hurt => 5, .Dead => 6, .Whirl => 7, .WhirlEnd => 8, .Leap => 9, .Throw => 10, .Drink => 11, .Roar => 12 })
+        n.count("since", g.hero.since.to_i64())
+        n.count("clouds", g.clouds.len().to_i64())
+        let lit_bowls: i64 = 0
+        for b in g.bowls { if b { lit_bowls += 1 } }
+        n.count("bowls", lit_bowls)
+        n.count("level", g.goods.level().to_i64())
+        n.count("points", g.goods.points.to_i64())
+        n.count("amber", g.goods.amber.to_i64())
+        n.count("finds", g.finds.to_i64())
+        n.count("drops", g.drops.len().to_i64())
+        let (full, open): (i64, i64) = (0, 0)
+        for x in g.goods.bag { if x.is_some() { full += 1 } }
+        for x in g.opened { if x { open += 1 } }
+        n.count("bag", full)
+        n.count("chests", open)
+        n.flag("bag.open", g.bag_open)
+        n.number("most.health", g.hero.might.health)
+        n.number("harm", g.hero.might.harm)
+    }
+    /// Its own player (own_player.blood).
+    fn auto(g: Self) -> Option<kit.Moves> { .Some(plays_itself(g)) }
+    fn draw(g: Self, mut p: kit.Picture) { show(g, mut p) }
+}
+/// Up again at the last hearth stone. The dead stay dead; whoever lives goes home and is whole again, but for the great ones.
+fn stands_up(mut g: Play) {
+    let at = if g.hearth is .Some(k) { world.hearths()[k.to_u64()].plus(kit.vec3(0.0, 0.0, -1.2)) } else { world.start() }
+    g.hero = hero_at(g.ground.free(at, HERO_WIDE))
+    g.hero.way = kit.RIGHT
+    renew(mut g)
+    g.hero.health = g.hero.might.health
+    g.rested = false
+    g.eye.jump_to(g.hero.at)
+    g.shots = []
+    g.roots = []
+    g.clouds = []
+    let all = packs()
+    for p in 0..all.len() {
+        let left = false
+        for f in g.foes { if f.pack.to_u64() == p && f.act != .Dead && f.act != .Bursts { left = true } }
+        if left { g.woken[p] = false }
+    }
+    let kept: Vec<Foe> = []
+    for f in g.foes {
+        if f.act == .Dead || f.act == .Bursts {
+            let d = f.clone()
+            d.act = .Dead
+            kept.push(d)
+            continue
+        }
+        // those that Mother Knuckle grew go back into the earth
+        if f.pack == LOOSE { continue }
+        let n = foe(f.kind, f.name, g.seed, f.number, f.home)
+        n.pack = f.pack
+        n.act = if f.kind == .Rootling { .Under } else { .Waits }
+        // a great one with a name gets back only a third of what it lost: no try against it was for nothing
+        n.health = if f.name == .None { f.most } else { f.health + (f.most - f.health) / 3.0 }
+        n.most = f.most
+        kept.push(n)
+    }
+    g.foes = kept
+    g.quiet = 0
+    g.still = 0
+    g.shake = 0.0
+    g.state = .Playing
+}
+/// The pack of those that grew in the fight.
+const LOOSE: u32 = 1000
+
+fn fight(mut g: Play, i: kit.Input) {
+    // a click in the bag that is let go only after it has closed is no blow
+    g.stale &= i.now.held
+    let i = kit.Input { now: kit.Moves { held: i.now.held & (g.stale ^ std.u32.MAX), ..i.now }, before: i.before & (g.stale ^ std.u32.MAX) }
+    g.shake = g.shake * 0.86
+    if g.state == .Won || g.state == .Lost {
+        // the world goes on breathing behind the words
+        g.clock += 1
+        g.hero.since += 1
+        let _ = foes_step(mut g.foes, g.hero, g.ground, g.ways, g.bowls, g.seed, g.clock)
+        g.hero.shown()
+        for n in 0..g.foes.len() { g.foes[n].shown(g.hero.at, g.ticks) }
+        g.gore.step(g.ticks)
+        g.clouds.retain { c => c.when + 240 > g.clock }
+        return
+    }
+    if g.still > 0 {
+        g.still -= 1
+        g.kept |= i.now.held & (i.before ^ std.u32.MAX)
+        return
+    }
+    // nothing pressed during the stillness is lost: a roll out of it counts as much as a click
+    let i = kit.Input { now: kit.Moves { held: i.now.held | g.kept, ..i.now }, before: i.before & (g.kept ^ std.u32.MAX) }
+    g.kept = 0
+    g.clock += 1
+    if g.clock % 12 == 1 && (g.foes.any { f => f.awake() && f.act != .Dead }) { g.ways.count(g.hero.at) }
+    wake(mut g)
+    // the arrow on the ground, and the monster beneath it
+    let ray = g.eye.now.ray_through(i.now.point_x, i.now.point_y, 1.0)
+    if ray.way.y < -0.05 { g.aim = ray.from.plus(ray.way.times(-ray.from.y / ray.way.y)).level() }
+    let (over, near): (Option<u32>, f32) = (.None, 0.85)
+    for n in 0..g.foes.len() {
+        let f = g.foes[n]
+        if !f.there() || f.at.far_from(g.hero.at) > 16.0 { continue }
+        let to = f.middle().minus(ray.from)
+        let off = to.minus(ray.way.times(to.dot(ray.way))).length() / f.size.max(0.9)
+        if off < near { near = off ; over = .Some(n.to_u32()) }
+    }
+    let was = g.hero.act
+    hero_step(mut g.hero, i, g.aim, over, g.foes, g.ground)
+    let (h_at, h_way, since) = (g.hero.at, g.hero.way, g.hero.since)
+    let begun = g.hero.act != was || since == 0
+    match g.hero.act {
+        .Blow(n) => {
+            let b = blow(n)
+            if since + 4 == b.hits { g.heard.swing = n + 1 }
+            if since == b.hits { lands_on(mut g, b, n) }
+        }
+        .Roll => { if begun { g.heard.roll = true } }
+        .Whirl => {
+            if since % 12 == 6 {
+                g.heard.swing = 1
+                let _ = round_blow(mut g, h_at, WHIRL_WIDE + 0.25 * g.hero.might.rank(0), 10.0 * (1.0 + 0.2 * g.hero.might.rank(0)), 3.4, false, 0.8)
+            }
+        }
+        .Leap => {
+            if since == LEAP_UP { g.heard.jump = true }
+            if since == LEAP_DOWN {
+                g.heard.slam = true
+                g.marks.push(Mark { at: h_at.plus(h_way.times(0.5)), what: .Slam, when: g.ticks })
+                if round_blow(mut g, h_at.plus(h_way.times(0.5)), 2.9 * (if g.hero.might.has(HOOVES) { 1.5f32 } else { 1.0 }), 28.0 * (1.0 + 0.25 * g.hero.might.rank(1)), 8.0, true, 1.6) == 0 { g.still = 3 }
+                g.shake = 1.0
+                g.shaken = g.ticks
+            }
+        }
+        .Throw => { if since == THROW_GOES { g.heard.throws = true } }
+        .Drink => { if since == 14 { g.heard.drink = true } }
+        .Roar => {
+            if since == 14 {
+                g.heard.roar = true
+                g.marks.push(Mark { at: h_at, what: .Roar, when: g.ticks })
+                g.shake = 0.5
+                g.shaken = g.ticks
+                for n in 0..g.foes.len() { if g.foes[n].there() && g.foes[n].name == .None && g.foes[n].at.far_from(h_at) < 6.5 { g.foes[n].afraid = g.clock + (if g.foes[n].kind == .Rootling { 170 } else { 75 }) } }
+            }
+        }
+        _ => {}
+    }
+    axe_flies(mut g)
+    let done = foes_step(mut g.foes, g.hero, g.ground, g.ways, g.bowls, g.seed, g.clock)
+    for (n, harm) in done.bites {
+        let k = n.to_u64()
+        let (from, deep) = (g.foes[k].at, g.fierce(g.foes[k].home))
+        if bitten(mut g, harm * deep, from) && g.hero.might.has(HEART) && g.foes[k].there() {
+            let f = g.foes[k].clone()
+            if f.hit(12.0 * g.hero.might.harm, f.at.minus(g.hero.at).level().unit_or(kit.RIGHT).times(3.0), false, g.ticks) { fell(mut g, f) }
+            g.foes[k] = move f
+        }
+    }
+    for s in done.shots { let n = s ; n.harm *= g.fierce(s.at) ; g.shots.push(n) }
+    for at in done.born {
+        let f = foe(.Rootling, .None, g.seed, g.foes.len().to_u32() + 500, at)
+        f.pack = LOOSE
+        f.begin(.Rises)
+        g.foes.push(f)
+        g.heard.rise = true
+        g.heard.at = at
+    }
+    for at in done.bursts {
+        g.clouds.push(Cloud { at, when: g.clock, next: g.clock + 1, radius: 3.1 })
+        g.heard.burst = true
+        g.heard.at = at
+        g.shake = g.shake.max(0.55)
+        g.shaken = g.ticks
+    }
+    for (at, wide, harm) in done.rings {
+        g.heard.stomp = true
+        g.heard.at = at
+        g.marks.push(Mark { at, what: .Slam, when: g.ticks })
+        g.shake = 1.0
+        g.shaken = g.ticks
+        if g.hero.at.far_from(at) < wide { let _ = bitten(mut g, harm * g.fierce(at), at) }
+    }
+    for b in done.out { g.bowls[b] = false ; g.heard.melt = true ; g.heard.at = world.bowls()[b] }
+    for at in done.roots { g.roots.push(Root { at, when: g.clock }) }
+    for r in g.roots.clone() {
+        if g.clock - r.when != COMES_UP { continue }
+        g.heard.rise = true
+        g.heard.at = r.at
+        if g.hero.at.far_from(r.at) < ROOT_WIDE + 0.1 { let _ = bitten(mut g, 17.0 * g.fierce(r.at), r.at) }
+    }
+    g.roots.retain { r => r.when + COMES_UP + 125 > g.clock }
+    shots_fly(mut g)
+    clouds_hurt(mut g)
+    drops_step(mut g)
+    for f in g.foes {
+        if f.act == .Leaps && f.since == 1 { g.heard.leap = true ; g.heard.at = f.at }
+        if f.act == .Crouches && f.since == 2 { g.heard.growl = true ; g.heard.at = f.at }
+        if f.act == .Rises && f.since == 2 { g.heard.rise = true ; g.heard.at = f.at }
+        if f.kind == .Crawler && (f.act == .Flees || f.act == .Claws) && f.since == 1 { g.heard.screech = true ; g.heard.at = f.at }
+        if f.act == .Roars && f.since == 12 { g.heard.bellow = true ; g.heard.at = f.at }
+        if f.kind == .Troll && f.act == .Slams && f.since == 6 { g.heard.growl = true ; g.heard.at = f.at }
+        if f.kind == .Sporeback && f.act == .Bursts && f.since == 1 { g.heard.bloat = true ; g.heard.at = f.at }
+    }
+    g.gore.step(g.ticks)
+    g.marks.retain { m => m.when + 240 > g.ticks }
+    g.hero.shown()
+    if g.hero.moving && g.hero.actor.passes("Run", 0.64, [0.02, 0.34]) { g.heard.foot = true }
+    for n in 0..g.foes.len() { if g.foes[n].at.far_from(g.hero.at) < 26.0 { g.foes[n].shown(g.hero.at, g.ticks) } }
+    if g.hero.act == .Dead {
+        if g.hero.since == 1 { g.heard.fell = true ; g.falls += 1 ; loses(mut g) }
+        if g.hero.since > 100 { g.state = .Lost ; g.ended = g.ticks }
+        return
+    }
+    let left: u32 = 0
+    for f in g.foes { if f.act != .Dead { left += 1 } }
+    // on the stage all have to be dead, in the wood the Buried Stag, and then there is time to take what it leaves
+    let fallen = g.foes.any { f => f.kind == .Stag && f.act == .Dead && f.since > 260 }
+    let done_here = if staged(g.seed) { left == 0 && !g.foes.is_empty() } else { !g.over && fallen }
+    if done_here { g.quiet += 1 ; if g.quiet > 100 { g.state = .Won ; g.ended = g.ticks ; keeps(mut g) } }
+}
+/// Packs wake when he comes near, or when the one before is dead; a hearth stone when he passes it.
+fn wake(mut g: Play) {
+    if staged(g.seed) { return }
+    let all = packs()
+    for p in 0..all.len() {
+        if g.woken[p] || kit.vec3(all[p].x, 0.0, all[p].z).far_from(g.hero.at) > all[p].near { continue }
+        if all[p].after is .Some(k) { let lives = false ; for f in g.foes { if f.pack == k && f.act != .Dead { lives = true } } ; if lives || !g.woken[k.to_u64()] { continue } }
+        wake_pack(mut g, p.to_u32())
+    }
+    rests(mut g)
+    // his lantern lights a dark cave fire bowl when he comes beside it
+    let fires = world.bowls()
+    for k in 0..fires.len() {
+        if k < g.bowls.len() && !g.bowls[k] && fires[k].far_from(g.hero.at) < 2.8 && !(g.foes.any { f => f.name == .LampEater && f.there() && f.at.far_from(fires[k]) < 3.0 }) {
+            g.bowls[k] = true
+            g.heard.hearth = true
+            g.heard.at = fires[k]
+        }
+    }
+}
+/// Spore clouds linger for four seconds (in game clock) and hurt both him and any monster inside them.
+fn clouds_hurt(mut g: Play) {
+    g.clouds.retain { c => c.when + 240 > g.clock }
+    for i in 0..g.clouds.len() {
+        let c = g.clouds[i]
+        if g.clock < c.next { continue }
+        c.next = g.clock + 24
+        g.clouds[i] = c
+        if g.hero.at.far_from(c.at) < c.radius && !g.hero.safe() { poisoned(mut g, 8.0, c.at) }
+        for k in 0..g.foes.len() {
+            if !g.foes[k].there() || g.foes[k].at.far_from(c.at) > c.radius + g.foes[k].wide() { continue }
+            let f = g.foes[k].clone()
+            wake_pack(mut g, f.pack)
+            if f.act == .Waits { f = g.foes[k].clone() }
+            let away = f.at.minus(c.at).level().unit_or(kit.RIGHT)
+            if f.hit(12.0, away.times(1.8), false, g.ticks) { fell(mut g, f) }
+            g.gore.splash(f.middle(), kit.UP, 0.45, g.ticks, false)
+            g.foes[k] = move f
+        }
+    }
+}
+/// All of a pack, whether he came near or struck one of them in its sleep.
+fn wake_pack(mut g: Play, p: u32) {
+    if p.to_u64() >= g.woken.len() || g.woken[p.to_u64()] { return }
+    g.woken[p.to_u64()] = true
+    let by: u32 = 0
+    for n in 0..g.foes.len() { if g.foes[n].pack == p { g.foes[n].wakes(by) ; by += 1 } }
+}
+/// How much harder they hit the deeper he goes.
+fn Play.fierce(g: Play, at: kit.Vec3) -> f32 { if staged(g.seed) { 1.0 } else { 1.0 + 0.14 * (level_at(at) - 1).to_f32() } }
+fn bitten(mut g: Play, harm: f32, from: kit.Vec3) -> bool {
+    if !g.hero.hurt(harm, from) { return false }
+    g.bites += 1
+    g.heard.bite = true
+    g.still = if harm > 8.0 { 4 } else { 2 }
+    g.shake = 0.25 + harm * 0.03
+    g.shaken = g.ticks
+    g.gore.splash(g.hero.at.plus(kit.UP.times(1.1)), g.hero.at.minus(from).level(), 0.35 + harm * 0.04, g.ticks, true)
+    true
+}
+/// Spore cloud poison hurts and staggers him without counting as a bite or playing a tooth snap.
+fn poisoned(mut g: Play, harm: f32, from: kit.Vec3) {
+    if !g.hero.hurt(harm, from) { return }
+    g.heard.poison = true
+    g.shake = g.shake.max(0.22)
+    g.shaken = g.ticks
+    g.gore.splash(g.hero.at.plus(kit.UP.times(1.0)), kit.UP, 0.35, g.ticks, true)
+}
+fn shots_fly(mut g: Play) {
+    let kept: Vec<Shot> = []
+    for s in g.shots {
+        let n = s
+        n.since += 1
+        n.was = n.at
+        if n.stuck > 0 { n.stuck += 1 ; if n.stuck < 200 { kept.push(n) } ; continue }
+        n.at = n.at.plus(n.go)
+        // into a trunk or a rock wall, or into the earth: before he is asked, or it would go through the tree he stands behind
+        if n.at.y < 0.06 || !g.ground.open_air(n.was, n.at, 0.02) { n.stuck = 1 ; g.heard.bone = true ; g.heard.at = n.at ; kept.push(n) ; continue }
+        if n.at.minus(g.hero.at.plus(kit.UP.times(1.0))).length() < 0.62 && !g.hero.safe() { let _ = bitten(mut g, n.harm, n.at.minus(n.go.times(20.0))) ; g.heard.bone = true ; g.heard.at = n.at ; continue }
+        if n.since < 110 { kept.push(n) }
+    }
+    g.shots = kept
+}
+/// The axe on its way: whom it passes it strikes, once out and once home. It comes back to his hand wherever he is.
+fn axe_flies(mut g: Play) {
+    let .Some(before) = g.hero.axe.clone() else { return }
+    if g.hero.act == .Dead { return }
+    let a = before
+    a.since += 1
+    a.was = a.at
+    let hand = g.hero.at.plus(kit.UP.times(1.25))
+    if a.home {
+        let to = hand.minus(a.at)
+        let quick = (AXE_SPEED + a.since.to_f32() * 0.12) * kit.STEP
+        if to.length() < quick + 0.35 { g.hero.axe = .None ; g.heard.caught = true ; return }
+        a.go = to.unit().times(quick)
+    }
+    a.at = a.at.plus(a.go)
+    if !a.home && (a.since >= g.hero.axe_far() || !g.ground.open_air(a.was, a.at, 0.12)) { a.home = true ; a.since = 0 ; a.hit = [] }
+    for k in 0..g.foes.len() {
+        let f = g.foes[k].clone()
+        if !f.there() || (a.hit.any { x => x == k.to_u32() }) || f.at.far_from(a.at.level()) > f.wide() + 0.55 { continue }
+        a.hit.push(k.to_u32())
+        let harm = g.hero.harm(17.0 * (1.0 + 0.3 * g.hero.might.rank(2)) * (if g.hero.might.has(HOMING) { 1.5f32 } else { 1.0 }))
+        wake_pack(mut g, f.pack)
+        if f.act == .Waits { f = g.foes[k].clone() }
+        if f.hit(harm, a.go.level().unit().times(3.0), false, g.ticks) { fell(mut g, f) }
+        g.gore.splash(f.middle(), a.go.level(), 0.9, g.ticks, false)
+        g.heard.hit = 1
+        g.heard.at = f.at
+        g.hits += 1
+        g.hero.rage = (g.hero.rage + 5.0 + g.hero.might.rage).min(100.0)
+        g.still = 2
+        g.foes[k] = move f
+    }
+    g.hero.axe = .Some(move a)
+}
+fn fell(mut g: Play, f: Foe) { g.kills += 1 ; g.heard.died += 1 ; if f.kind == .Rootling || f.kind == .Crawler { g.heard.small = true } ; leaves_behind(mut g, f) }
+/// The moment of a blow: whoever stands in its half circle is hit, thrown the way it goes, and all stands still for a few steps.
+fn lands_on(mut g: Play, b: Blow, n: u32) {
+    // the first goes to the left, the second to the right, the third straight ahead
+    let across = kit.vec3(g.hero.way.z, 0.0, -g.hero.way.x).times(if n == 0 { 0.7f32 } else if n == 1 { -0.7 } else { 0.0 })
+    let (some, dead) = struck(mut g, g.hero.at, b.reach, if n == 2 && g.hero.might.has(NOTCH) { -2.0f32 } else { b.wide }, across, b.harm, b.push, n == 2, if n == 2 { 2.0 } else { 1.0 })
+    if some == 0 { return }
+    g.heard.hit = n + 1
+    g.hero.rage = (g.hero.rage + (6.0 + g.hero.might.rage) * some.to_f32()).min(100.0)
+    g.still = b.still + (if dead > 0 { 2 } else { 0 })
+    g.shake = if n == 2 { 1.0 } else { 0.35 }
+    g.shaken = g.ticks
+}
+/// All round, for whirl and leap. How many it struck.
+fn round_blow(mut g: Play, at: kit.Vec3, reach: f32, harm: f32, push: f32, heavy: bool, power: f32) -> u32 {
+    let (some, _) = struck(mut g, at, reach, -2.0, kit.Vec3 {}, harm, push, heavy, power)
+    if some > 0 { g.heard.hit = if heavy { 3 } else { 1 } ; g.still = if heavy { 6 } else { 1 } ; g.shake = g.shake.max(0.3) ; g.shaken = g.ticks }
+    some
+}
+fn struck(mut g: Play, at: kit.Vec3, reach: f32, wide: f32, across: kit.Vec3, harm: f32, push: f32, heavy: bool, power: f32) -> (u32, u32) {
+    let (some, dead): (u32, u32) = (0, 0)
+    for k in 0..g.foes.len() {
+        if !g.foes[k].there() || g.foes[k].at.far_from(at) > reach + 1.4 { continue }
+        let f = g.foes[k].clone()
+        let to = f.at.minus(at).level()
+        let far = to.length()
+        if far > reach + f.wide() || (far > 0.7 && to.unit().dot(g.hero.way) < wide) { continue }
+        let way = to.unit_or(g.hero.way).plus(across).unit()
+        wake_pack(mut g, f.pack)
+        if f.act == .Waits { f = g.foes[k].clone() }
+        if f.hit(g.hero.harm(harm), way.times(push), heavy, g.ticks) { dead += 1 ; fell(mut g, f) }
+        g.gore.splash(f.middle().minus(to.unit().times(0.5 * f.wide() / 0.42)).plus(kit.UP.times(0.2 * f.size)), way, power * (if f.kind == .Rootling && f.name == .None { 0.55f32 } else { 1.0 }), g.ticks, false)
+        g.heard.at = f.at
+        some += 1
+        g.foes[k] = move f
+    }
+    g.hits += some
+    (some, dead)
+}

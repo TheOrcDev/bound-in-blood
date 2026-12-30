@@ -1,0 +1,11 @@
+{
+  "name": "orc-blood",
+  "version": "0.1.1",
+  "private": true,
+  "description": "The orc command of the ORC BLOOD engine",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "bin": { "orc": "orc.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test tests/*.test.mjs" }
+}

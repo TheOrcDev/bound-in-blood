@@ -1,0 +1,327 @@
+/// What one sees: the camera, the figures with what they hold, the light behind the axes, dust. The place itself comes from `world`.
+namespace game
+
+const TILT: f32 = 38.5
+const LENS: f32 = 28.0
+
+/// The camera: always from the same side, softly after the hero.
+@derive(Copy)
+pub struct Eye { on: kit.Vec3, away: f32 = 11.5, wants: f32 = 11.5, most: f32 = 18.0, before: kit.Camera, now: kit.Camera }
+fn seen_from(on: kit.Vec3, away: f32) -> kit.Camera {
+    let a = kit.degrees(TILT)
+    kit.camera(on.plus(kit.vec3(0.0, a.sin() * away, a.cos() * away)), on, LENS)
+}
+fn Eye.new(at: kit.Vec3) -> Eye {
+    let on = at.plus(kit.UP)
+    let c = seen_from(on, 11.5)
+    Eye { on, before: c, now: c }
+}
+/// There at once: he stands up somewhere else.
+fn Eye.jump_to(mut e: Eye, at: kit.Vec3) { e.on = at.plus(kit.UP) ; e.now = seen_from(e.on, e.away) ; e.before = e.now }
+/// How far off it stands for a great one, metres.
+const FOR_STAG: f32 = 21.5
+const FOR_TROLL: f32 = 13.4
+/// Where it looks when a great one is there: a little between the two, never so far that he leaves the picture. The Stag rears up to more than
+/// five metres, so there it looks further up, and most of all when the Stag is behind him; when it is in front, down to its feet.
+fn between_them(hero: kit.Vec3, great: kit.Vec3, stag: bool) -> kit.Vec3 {
+    let to = great.minus(hero).level()
+    if !stag { return hero.plus(to.unit_or(kit.RIGHT).times((to.length() * 0.35).min(1.4))) }
+    hero.plus(kit.vec3((to.x * 0.35).clamp(-2.6, 2.6), 0.0, (to.z * 0.45 - 1.2).clamp(-3.8, 2.6)))
+}
+fn Eye.step(mut e: Eye, hero: kit.Vec3, wheel: f32) {
+    e.wants = (e.wants - wheel * 1.2).clamp(6.5, e.most)
+    e.away += (e.wants - e.away) * 0.12
+    e.on = e.on.mix(hero.plus(kit.UP), 0.11)
+    e.before = e.now
+    e.now = seen_from(e.on, e.away)
+}
+
+/// What he wears, drawn on him: the axes of blue and of gold quality, then a piece for each other kind. A model is changed by changing its file.
+const GEAR: [str; 7] = ["axe-bone.glb", "axe-ember.glb", "mask.glb", "mantle.glb", "belt.glb", "bracer.glb", "boot.glb"]
+/// world/loot.blood uses the same slots for ground loot. Axes occupy 0, 3 and 4, armour 5 through 9.
+const MODELS: u32 = 10
+fn worn_model(kind: u32) -> u32 { 4 + kind }
+fn axe_model(i: Option<Item>) -> u32 { if i is .Some(x) { if x.quality == 0 { 0 } else { 2 + x.quality } } else { 0 } }
+fn wears_at(mut p: kit.Picture, h: Hero, joint: str, model: u32, turned: bool) { p.held(h.actor, joint, kit.Thing { shape: .Model(model), at: kit.Vec3 {}, turn: kit.turn_about(kit.UP, if turned { std.f32.PI } else { 0.0 }) }) }
+fn gear(mut p: kit.Picture, h: Hero, goods: Goods) {
+    for k in 2..WORN - 1 {
+        let .Some(i) = goods.worn[k] else { continue }
+        let m = worn_model(i.kind)
+        match i.kind {
+            1 => wears_at(mut p, h, "head", m, false)
+            2 => wears_at(mut p, h, "chest", m, false)
+            3 => wears_at(mut p, h, "hips", m, false)
+            4 => { wears_at(mut p, h, "elbow.L", m, false) ; wears_at(mut p, h, "elbow.R", m, true) }
+            _ => { wears_at(mut p, h, "ankle.L", m, false) ; wears_at(mut p, h, "ankle.R", m, false) }
+        }
+    }
+}
+/// What lies on the ground, and the names over it.
+fn lying(mut p: kit.Picture, g: Play, place: world.View, between: f32) {
+    let shown: u32 = 0
+    let taken: Vec<(f32, f32, f32)> = []
+    for d in g.drops {
+        if d.at.far_from(g.hero.at) > 17.0 { continue }
+        let k = (((g.clock - d.when).to_f32() + between) / FALLS.to_f32()).min(1.0)
+        let at = if d.left || d.grave { d.at } else { d.from.mix(d.at, k).plus(kit.UP.times(4.0 * k * (1.0 - k) * 1.1)) }
+        let quality = if d.grave { 2u32 } else if d.item is .Some(i) { i.quality } else { 0 }
+        world.loot(mut p, place, at, if d.item is .Some(i) { i.kind } else { 8 }, quality)
+        if k < 1.0 || shown > 9 || g.bag_open { continue }
+        let (says, color) = if d.item is .Some(i) { (i.called(), tone(i.quality)) } else if d.grave { ("Your amber: ${d.amber}", tone(2)) } else { continue }
+        let .Some((x, y)) = p.camera.shows(at.plus(kit.UP.times(0.55)), 1.0) else { continue }
+        shown += 1
+        let wide = (if p.words.width(2.6, says) is .Some(w) { w } else { says.len().to_f32() * 1.6 }) + 2.0
+        // never over his skills, and never over each other
+        let (cx, cy) = (x * 50.0, if x.abs() * 50.0 < 30.0 + wide / 2.0 { (-y * 50.0).min(32.0) } else { -y * 50.0 })
+        for _ in 0..8u32 { for (tx, ty, tw) in taken { if (tx - cx).abs() < (tw + wide) / 2.0 && (ty - cy).abs() < 4.0 { cy = ty - 4.1 } } }
+        taken.push((cx, cy, wide))
+        p.words.box(.Middle, cx, cy, wide + 0.4, 4.0, 0.6, color.mix(kit.rgb(0x0A0806), 0.55).faded(0.8))
+        p.words.box(.Middle, cx, cy, wide, 3.6, 0.5, kit.rgb(0x0E0A07).faded(0.86))
+        p.words.text(.Middle, cx, cy, 2.6, color, says)
+    }
+}
+
+fn show(g: Play, mut p: kit.Picture) {
+    let eye = g.eye.before.mix(g.eye.now, p.between)
+    // the shake dies away in a quarter of a second
+    let t = (g.ticks - g.shaken).to_f32() + p.between
+    let much = g.shake * 0.055 * (g.eye.away / 14.0)
+    if much > 0.0005 { eye.at = eye.at.plus(eye.right().times((t * 1.9).sin() * much)).plus(eye.up.times((t * 2.7 + 0.8).sin() * much)) }
+    p.camera = eye
+    p.time = (g.ticks.to_f32() - 1.0 + p.between) * kit.STEP
+    let shown = p.between
+    let place = world.View { hero: g.hero.at, camera: eye, time: p.time, level: g.level, models: MODELS, meshes: STAINS + 3, chests: g.opened.clone(), bowls: g.bowls.clone(), hearths: g.lit.clone(), away: g.eye.away }
+    // what each point of the picture costs (plan.md, "Speed"): the world may ask for less, never for more
+    p.corner_reach = 0.7
+    p.most_lamps = if g.hero.at.x > 66.0 { 6 } else { 3 }
+    world.light(mut p, place)
+    // his lantern glows in the cave, from where it lights his shoulders and not only the floor; `keep: true` ensures adaptive 3-lamp mode never drops it
+    let cave_k = ((g.hero.at.x - 61.0) / 9.0).clamp(0.0, 1.0)
+    let cave_s = cave_k * cave_k * (3.0 - 2.0 * cave_k)
+    // under the crowns: sun in soft spots, light back from the ground, wet patches (engine: canopy, bounce, wet); the clearing is more open
+    let open = (1.0 - (g.hero.at.x.abs() - 8.0) / 9.0).clamp(0.0, 1.0)
+    p.canopy = (0.80 - 0.10 * open) * (1.0 - cave_s)
+    // what the leaves take away the eye gives back
+    p.exposure *= 1.0 + 0.24 * (1.0 - cave_s)
+    p.shade += 0.05 * (1.0 - cave_s)
+    p.canopy_high = 12.0
+    p.bounce = kit.rgb(0x6A5C38).mix(kit.rgb(0x000000), cave_s)
+    p.wet = 0.55 + 0.35 * cave_s
+    // in the dark the film would swallow him
+    p.film = 1.0 - 0.45 * cave_s
+    p.exposure *= 1.0 + 0.16 * cave_s
+    // wet stone is grey, not blue: only the shafts of light from above stay cool
+    p.sky = p.sky.mix(kit.rgb(0x6E6A60), 0.5 * cave_s)
+    p.horizon = p.horizon.mix(kit.rgb(0x5C564A), 0.5 * cave_s)
+    if cave_s > 0.01 {
+        let flick = 1.0 + 0.04 * (p.time * 7.3).sin() + 0.025 * (p.time * 13.1).cos()
+        p.lamps.push(kit.Lamp { at: g.hero.at.plus(kit.vec3(0.22, 2.0, 1.05)), color: kit.rgb(0xFFBE7E), reach: 5.2, bright: 1.7 * cave_s * flick, keep: true })
+    }
+    // under the crowns the light that the wood throws back into his face and onto his shoulders: from the camera's side, only as far as he is
+    if cave_s < 0.99 {
+        p.lamps.push(kit.Lamp { at: g.hero.at.plus(kit.vec3(-0.35, 2.05, 1.25)), color: kit.rgb(0xFFE6C6), reach: 3.0, bright: 0.95 * (1.0 - cave_s), keep: true })
+    }
+    world.draw(mut p, place)
+    // blood flies on while all else stands still: that is what makes the hit
+    g.gore.draw(mut p, g.ticks.to_f32() + p.between - 1.0, g.hero.at)
+    let h = g.hero
+    // while all stands still the figures do, too: between two steps they would only tremble
+    let between = if g.stood { 1.0f32 } else { shown }
+    p.between = between
+    p.actor(h.actor)
+    gear(mut p, h, g.goods)
+    lying(mut p, g, place, between)
+    let away = h.axe.is_some() || (h.act == .Throw && h.since >= THROW_GOES)
+    for side in [-1.0f32, 1.0] {
+        if side > 0.0 && (away || (h.act == .Drink && h.since > 6 && h.since < 46)) { continue }
+        // as the hand rests in the file: the shaft lies along ahead, the edge looks down
+        p.held(h.actor, if side < 0.0 { "hand.L" } else { "hand.R" }, kit.Thing { shape: .Model(axe_model(g.goods.worn[if side < 0.0 { 1u64 } else { 0 }])), at: kit.vec3(side * 0.057, -0.057, -0.010), turn: kit.turn_about(kit.RIGHT, kit.degrees(-90.0)), glow: if h.strong > 0 { 1.0 } else { 0.0 } })
+    }
+    if h.act == .Drink && h.since > 6 && h.since < 46 { p.held(h.actor, "hand.R", kit.Thing { shape: .Model(1), at: kit.vec3(0.057, -0.02, -0.06), size: kit.vec3(1.3, 1.3, 1.3) }) }
+    if h.axe is .Some(a) {
+        let at = a.was.mix(a.at, between)
+        let spin = (p.time * -26.0) % std.f32.TAU
+        // it flies flat on its side and turns about its middle
+        p.add(kit.Thing { shape: .Model(axe_model(g.goods.worn[0])), at, turn: kit.turn_about(kit.RIGHT, kit.degrees(-90.0)).then(kit.turn_about(kit.UP, spin)), size: kit.vec3(1.15, 1.15, 1.15) })
+        for k in 0..6u32 { let b = spin + k.to_f32() * 0.32 ; let far = 0.45 ; p.sprite(kit.Sprite { look: .Spark, at: at.plus(kit.vec3(-b.sin() * far, 0.0, -b.cos() * far)), tail: at.plus(kit.vec3(-(b + 0.34).sin() * far, 0.0, -(b + 0.34).cos() * far)), size: 0.16, color: kit.rgb(0xFFE0A8), bright: 0.5, fade: 1.0 - k.to_f32() / 6.0 }) }
+    }
+    for s in g.shots {
+        let at = s.was.mix(s.at, between)
+        if at.far_from(h.at) > 16.0 { continue }
+        p.add(kit.Thing { shape: .Model(2), at, turn: facing(s.go), size: kit.vec3(1.2, 1.2, 1.2) })
+        if s.stuck == 0 { p.trail([at, at.minus(s.go.times(3.0)), at.minus(s.go.times(6.0))], 0.07, kit.rgb(0xF0E2C0), 0.7) }
+    }
+    // who is far away, or stands behind the nearest twelve of a crowd, is drawn from the coarser file
+    let near: Vec<f32> = [f.at.far_from(h.at) for f in g.foes if f.drawn(h.at)]
+    near.sort_by { (a: f32, b: f32) -> std.Ordering => if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    let fine: f32 = if near.len() > 12 { near[12].clamp(3.0, 9.0) } else { 9.0 }
+    for f in g.foes {
+        if !f.drawn(h.at) { continue }
+        let coarse = f.name == .None && f.kind != .Sporeback && f.kind != .Stag && f.at.far_from(h.at) > fine && g.eye.away > 9.0
+        if coarse { p.actor(f.actor.as_file(match f.kind { .Hound => "hound-far.glb", .Rootling => "rootling-far.glb", .Thrower => "thrower-far.glb", .Crawler => "crawler-far.glb", .Troll => "troll-far.glb", _ => "sporeback.glb" })) } else { p.actor(f.actor) }
+        // the bone it is about to throw
+        if f.act == .Throws && f.since < 36 { p.held(f.actor, "hand.R", kit.Thing { shape: .Model(2), at: kit.vec3(0.04, -0.05, -0.05), size: kit.vec3(1.5, 1.5, 1.7) }) }
+        if f.act == .Leaps && f.since > 22 { dust(mut p, f.number.to_u64() + 40, f.at, (f.since - 22).to_f32() * kit.STEP, 0.7) }
+        if f.act == .Rises { earth(mut p, f.number.to_u64(), f.at, f.since.to_f32() * kit.STEP, f.size) }
+        if f.kind == .Rootling && f.name == .Knuckle && f.act == .Claws && f.since < 22 { warned(mut p, f.at.plus(f.way.times(0.9)), 1.5, f.since.to_f32() / 22.0) }
+        if f.act == .Slams { let (ahead, wide, falls) = ring_of(f.kind) ; if f.since < falls { warned(mut p, f.at.plus(f.way.times(ahead)), wide, f.since.to_f32() / falls.to_f32()) } }
+        if f.kind == .Stag {
+            // where it will run
+            if f.act == .Crouches { for k in 0..7u32 { warned(mut p, f.at.plus(f.way.times(2.0 + 1.7 * k.to_f32())), 0.85, (f.since.to_f32() / 46.0 * 1.6 - 0.09 * k.to_f32()).clamp(0.05, 1.0)) } }
+            if f.act == .Charges { dust(mut p, (f.since / 5).to_u64() + 900, f.at.minus(f.way), (f.since % 5).to_f32() * kit.STEP + 0.05, 2.0) }
+            if f.act != .Dead { p.lamps.push(kit.Lamp { at: f.at.plus(f.way.times(1.2)).plus(kit.UP.times(2.0)), color: kit.rgb(0xFFA84E), reach: 9.0, bright: 1.0, keep: true }) }
+        }
+        if f.kind == .Sporeback && f.act == .Bursts && f.since < 32 { warned(mut p, f.at, 3.1, f.since.to_f32() / 32.0) }
+    }
+    for r in g.roots { root_up(mut p, r, (g.clock - r.when).to_f32() + between - 1.0) }
+    let since = h.since.to_f32() + between - 1.0
+    if h.act is .Blow(n) { swing(mut p, h, n, since) }
+    if h.act is .Blow(n) && n == 2 && h.since >= 18 { dust(mut p, 7, h.at.plus(h.way.times(1.3)), (h.since - 18).to_f32() * kit.STEP, 1.2) }
+    if h.act == .Roll { dust(mut p, 9, h.at.minus(h.way.times(0.5)), h.since.to_f32() * kit.STEP, 0.8) }
+    if h.act == .Whirl || (h.act == .WhirlEnd && h.since < 8) { whirl(mut p, h, since, if h.act == .Whirl { (since / 6.0).min(1.0) } else { 1.0 - since / 8.0 }) }
+    for m in g.marks { mark(mut p, m, (g.ticks - m.when).to_f32() * kit.STEP) }
+    for c in g.clouds { spore_cloud(mut p, c, (g.clock - c.when).to_f32() * kit.STEP) }
+    hud(mut p.words, g)
+}
+/// A lingering toxic cloud from a burst sporeback: dense swirling green-amber mist and glowing drifting spores.
+fn spore_cloud(mut p: kit.Picture, c: Cloud, age: f32) {
+    let life = (1.0 - age / 4.0).clamp(0.0, 1.0)
+    if life <= 0.0 { return }
+    let grow = (age / 0.28).clamp(0.18, 1.0)
+    let r = kit.dice(c.when.to_u64() + 91, "spores")
+    let flat = kit.turn_about(kit.RIGHT, kit.degrees(90.0))
+    if age < 0.38 {
+        let k = age / 0.38
+        p.ring(c.at.level().plus(kit.UP.times(0.10)), flat, c.radius * k.sqrt(), 0.28, kit.rgb(0xA8D438), 0.32 * (1.0 - k))
+    }
+    for k in 0..34u32 {
+        let a = k.to_f32() * 2.39996 + age * (0.34 + 0.20 * (k % 3).to_f32())
+        let far = c.radius * grow * (0.12 + 0.78 * ((k.to_f32() + 0.5) / 34.0).sqrt())
+        let up = 0.22 + 0.65 * r.unit_f32() + 0.20 * (age * 2.2 + a).sin()
+        let at = c.at.level().plus(kit.vec3(a.cos() * far, up, a.sin() * far))
+        p.sprite(kit.Sprite { look: .Smoke, at, tail: at, size: (1.05 + 0.65 * grow) * (0.72 + 0.28 * life), color: if k % 3 == 0 { kit.rgb(0x9CC834) } else if k % 3 == 1 { kit.rgb(0x5E8226) } else { kit.rgb(0x3D5A1C) }, bright: 0.95 * life, fade: 0.72 * life, kind: r.unit_f32() })
+    }
+    if age < 1.2 {
+        p.burst(c.when.to_u64(), "pop", c.at.plus(kit.UP.times(0.5)), age, kit.Burst { count: 44, speed: 5.0, life: 0.95, size: 0.06, color: kit.rgb(0xD4F04E), bright: 3.0, falls: 2.0, way: kit.UP.times(0.5), spread: 0.95 })
+    }
+    p.motes(c.when.to_u64() + 7, "spores", c.at.plus(kit.UP.times(0.55)), kit.vec3(c.radius * 1.45, 1.2, c.radius * 1.45), 24, kit.rgb(0xC8E84A), 1.8 * life)
+}
+/// Two rings of light where the blades go round, and dust that is swept along.
+fn whirl(mut p: kit.Picture, h: Hero, since: f32, much: f32) {
+    let turn = h.actor.seen(1.0).yaw + since * std.f32.TAU / 24.0
+    for side in 0..(if h.axe.is_some() { 1u32 } else { 2 }) {
+        for (far, wide, bright) in [(0.62f32, 0.52f32, 0.035f32), (0.82, 0.52, 0.05), (1.02, 0.50, 0.07), (1.22, 0.46, 0.10), (1.40, 0.22, 0.42), (1.50, 0.05, 1.4)] {
+            let points: Vec<kit.Vec3> = []
+            for k in 0..20u32 { let a = turn + side.to_f32() * std.f32.PI - k.to_f32() * 0.11 ; points.push(h.at.plus(kit.vec3(a.cos() * far, 1.0 + 0.1 * (a * 2.0).sin(), -a.sin() * far))) }
+            p.trail(points, wide, kit.rgb(0xFFDDA2), bright * much.clamp(0.0, 1.0))
+        }
+    }
+    p.stream(5, "swept", h.at.plus(kit.UP.times(0.1)), kit.Burst { look: .Smoke, count: 10, speed: 2.6, life: 0.6, size: 0.24, color: kit.rgb(0x7A6A54), bright: 0.5, falls: -0.2, way: kit.UP.times(0.2), spread: 0.95 })
+}
+/// What stays for a moment: the ring of a landing, the roar that runs outwards.
+fn mark(mut p: kit.Picture, m: Mark, age: f32) {
+    let flat = kit.turn_about(kit.RIGHT, kit.degrees(90.0))
+    match m.what {
+        .Slam => {
+            // a wave of dust that rolls outwards, with a breath of light in its first moment
+            if age < 0.30 { let k = age / 0.30 ; for w in [0.0f32, 0.16, 0.32] { p.ring(m.at.plus(kit.UP.times(0.10)), flat, 0.4 + 2.7 * k.sqrt() - w, 0.42, kit.rgb(0xF3CFA0), 0.13 * (1.0 - k)) } }
+            wave(mut p, m.when.to_u64(), m.at, age, 3.6, 22)
+            for k in 0..5u64 { let a = k.to_f32() * 1.257 ; dust(mut p, 60 + k, m.at.plus(kit.vec3(a.cos(), 0.0, a.sin()).times(0.9 + age * 1.6)), age, 1.2) }
+            // the earth breaks up: clods fly
+            p.burst(m.when.to_u64(), "clods", m.at.plus(kit.UP.times(0.1)), age, kit.Burst { look: .Dust, count: 40, speed: 5.5, life: 0.8, size: 0.09, color: kit.rgb(0x4A3524), bright: 0.8, falls: 12.0, way: kit.UP, spread: 0.6 })
+        }
+        .Roar => {
+            // the air shivers, and leaves and dust are driven away from him
+            if age < 0.5 { let k = age / 0.5 ; for w in [0.0f32, 0.3, 0.6, 0.9] { p.ring(m.at.plus(kit.UP.times(0.7)), flat, (0.3 + 6.2 * k - w).max(0.1), 0.75, kit.rgb(0xFFC48A), 0.045 * (1.0 - k)) } }
+            wave(mut p, m.when.to_u64(), m.at, age, 6.5, 34)
+            p.burst(m.when.to_u64(), "driven", m.at.plus(kit.UP.times(0.15)), age, kit.Burst { look: .Dust, count: 60, speed: 8.0, life: 0.9, size: 0.07, color: kit.rgb(0x6E5A35), bright: 0.8, falls: 3.0, way: kit.UP.times(0.15), spread: 0.97 })
+        }
+        .Grown => {
+            // he has learned something: warm light goes up round him
+            if age < 0.7 { let k = age / 0.7 ; for w in [0.0f32, 0.12, 0.24] { p.ring(m.at.plus(kit.UP.times(0.1 + 1.9 * k)), flat, 0.95 - w * k, 0.16, kit.rgb(0xFFC25E), 0.5 * (1.0 - k)) } }
+            p.burst(m.when.to_u64(), "grown", m.at.plus(kit.UP.times(0.3)), age, kit.Burst { count: 46, speed: 2.6, life: 1.1, size: 0.05, color: kit.rgb(0xFFCB6A), bright: 3.0, falls: -0.6, way: kit.UP, spread: 0.5 })
+        }
+    }
+}
+/// Roots out of the floor: first the ring, then they stand there like teeth, and then they go back.
+fn root_up(mut p: kit.Picture, r: Root, age: f32) {
+    let up = COMES_UP.to_f32()
+    if age < up { warned(mut p, r.at, ROOT_WIDE, age / up) ; if age > up * 0.5 { dust(mut p, r.when.to_u64() + 70, r.at, (age - up * 0.5) * kit.STEP, 0.7) } ; return }
+    if age < up + 50.0 { earth(mut p, r.when.to_u64() + 5, r.at, (age - up) * kit.STEP, 1.5) }
+    let high = ((age - up) / 5.0).min(1.0) * (1.0 - ((age - up - 90.0) / 30.0).clamp(0.0, 1.0))
+    if high <= 0.01 { return }
+    let turned = kit.dice(r.when.to_u64() ^ (r.at.x * 64.0).abs().to_u64(), "root")
+    for k in 0..6u32 {
+        let a = k.to_f32() * 1.047 + turned.range_f32(-0.3, 0.3)
+        let (far, long) = (if k == 0 { 0.0f32 } else { turned.range_f32(0.25, 0.62) }, turned.range_f32(0.8, 1.5) * (if k == 0 { 1.4f32 } else { 1.0 }))
+        p.add(kit.Thing { shape: .Model(MODELS + 48), at: r.at.plus(kit.vec3(a.cos() * far, long * (high - 1.0), a.sin() * far)), size: kit.vec3(0.9, long, 0.9), turn: kit.turn_about(kit.UP, turned.range_f32(0.0, 6.28)).then(kit.turn_about(kit.vec3(a.sin(), 0.0, -a.cos()), -0.38 * far)) })
+    }
+}
+/// Dust low over the ground, running outwards on all sides.
+fn wave(mut p: kit.Picture, seed: u64, at: kit.Vec3, age: f32, far: f32, many: u32) {
+    if age > 0.75 { return }
+    let r = kit.dice(seed, "wave")
+    let k = age / 0.75
+    for n in 0..many {
+        let a = (n.to_f32() + r.range_f32(-0.3, 0.3)) * std.f32.TAU / many.to_f32()
+        let d = far * (1.0 - (1.0 - k) * (1.0 - k)) * r.range_f32(0.72, 1.0) + 0.35
+        p.sprite(kit.Sprite { look: .Smoke, at: at.level().plus(kit.vec3(a.cos() * d, 0.14 + 0.30 * k, a.sin() * d)), tail: at.level().plus(kit.vec3(a.cos() * d, 0.14 + 0.30 * k, a.sin() * d)), size: 0.45 + 0.75 * k, color: kit.rgb(0x86745A), bright: 0.5, fade: 0.55 * (1.0 - k), kind: r.unit_f32() })
+    }
+}
+/// Earth thrown up where something climbs out.
+fn earth(mut p: kit.Picture, seed: u64, at: kit.Vec3, age: f32, much: f32) {
+    p.burst(seed, "earth", at.plus(kit.UP.times(0.05)), age, kit.Burst { look: .Dust, count: 26, speed: 3.0 * much, life: 0.8, size: 0.075 * much, color: kit.rgb(0x3E2C1D), bright: 0.8, falls: 10.0, way: kit.UP, spread: 0.55 })
+    dust(mut p, seed + 300, at, age, 0.8 * much)
+}
+/// Where a heavy blow will land: the earth tears open in a ring and glows more and more, and a second tear runs out to it. When they meet it falls.
+fn warned(mut p: kit.Picture, at: kit.Vec3, far: f32, k: f32) {
+    let on = at.level()
+    // the glow out of the depth: soft, so that the tear lies in the earth and not on it
+    let flat = kit.turn_about(kit.RIGHT, kit.degrees(90.0))
+    p.ring(on.plus(kit.UP.times(0.12)), flat, far, 0.62, kit.rgb(0xFF4A12), 0.06 + 0.10 * k * k)
+    p.ring(on.plus(kit.UP.times(0.09)), flat, far, 0.16, kit.rgb(0xFF6A22), 0.05 + 0.10 * k * k)
+    // every place has its own tear, and it doesn't turn while the blow is coming
+    let yaw = (on.x * 3.7 + on.z * 5.3).sin() * 3.14
+    let near = far * k.clamp(0.05, 1.0)
+    p.add(kit.Thing { shape: .Own(STAINS + 1), at: on.plus(kit.UP.times(0.062)), size: kit.vec3(far, 1.0, far), turn: kit.turn_about(kit.UP, yaw), color: kit.rgb(0xF04A10), glow: 0.16 + 0.55 * k * k, rough: 1.0, casts: false, shaded: false })
+    p.add(kit.Thing { shape: .Own(STAINS + 2), at: on.plus(kit.UP.times(0.050)), size: kit.vec3(far, 1.0, far), turn: kit.turn_about(kit.UP, yaw), color: kit.rgb(0x2B1A10), rough: 1.0, casts: false })
+    p.add(kit.Thing { shape: .Own(STAINS + 1), at: on.plus(kit.UP.times(0.058)), size: kit.vec3(near, 1.0, near), turn: kit.turn_about(kit.UP, yaw + 2.1), color: kit.rgb(0xF0661C), glow: 0.12 + 0.24 * k, rough: 1.0, casts: false, shaded: false })
+}
+fn dust(mut p: kit.Picture, seed: u64, at: kit.Vec3, age: f32, much: f32) {
+    p.burst(seed, "dust", at.level().plus(kit.UP.times(0.08)), age, kit.Burst { look: .Smoke, count: 9, speed: 1.5 * much, life: 0.7, size: 0.22 * much, color: kit.rgb(0x7A6A54), bright: 0.55, falls: -0.2, way: kit.UP.times(0.25), spread: 0.95 })
+}
+/// The light behind the blade: exactly where the blade was in the last steps, and only while it is quick.
+fn swing(mut p: kit.Picture, h: Hero, n: u32, since: f32) {
+    let b = blow(n)
+    if since < b.hits.to_f32() - 5.0 || since > b.hits.to_f32() + 9.0 { return }
+    let yaw = h.actor.seen(1.0).yaw
+    let fades = 1.0 - ((since - b.hits.to_f32() - 1.0) / 8.0).clamp(0.0, 1.0)
+    if n == 0 { ribbon(mut p, h.at, yaw, trail_one(), since, fades) }
+    else if n == 1 { ribbon(mut p, h.at, yaw, trail_two(), since, fades) }
+    else { ribbon(mut p, h.at, yaw, trail_three_left(), since, fades) ; ribbon(mut p, h.at, yaw, trail_three_right(), since, fades) }
+}
+fn ribbon(mut p: kit.Picture, at: kit.Vec3, yaw: f32, path: [(f32, f32, f32)], since: f32, fades: f32) {
+    let points: Vec<kit.Vec3> = []
+    let head = (since * 2.0).clamp(0.0, (path.len() - 1).to_f32())
+    // four places to a step, on a curve through the path, so the band has no corners
+    for k in 0..32u32 {
+        let t = head - k.to_f32() * 0.36
+        if t < 0.0 { break }
+        let (i, u, last) = (t.to_u64(), t - t.floor(), path.len() - 1)
+        let (a, b, c, d) = (spot(path, if i > 0 { i - 1 } else { 0 }), spot(path, i), spot(path, std.num.min(i + 1, last)), spot(path, std.num.min(i + 2, last)))
+        let bent = b.times(2.0).plus(c.minus(a).times(u)).plus(a.times(2.0).minus(b.times(5.0)).plus(c.times(4.0)).minus(d).times(u * u)).plus(b.times(3.0).minus(a).minus(c.times(3.0)).plus(d).times(u * u * u)).times(0.5)
+        let next = at.plus(bent.turned(yaw))
+        // where the blade is slow the bits would lie on top of each other and glow like a lamp at his belt
+        if points.is_empty() || points[points.len() - 1].far_from(next) > 0.07 { points.push(next) }
+    }
+    if points.len() < 2 { return }
+    // the sweep: bands side by side from the middle of the shaft out to the edge, thin as breath inside, bright at the edge
+    let middle = at.plus(kit.UP.times(1.15))
+    for (k, wide, bright) in [(0.52f32, 0.26f32, 0.05f32), (0.64, 0.26, 0.08), (0.76, 0.26, 0.12), (0.88, 0.24, 0.17)] {
+        let band = [middle.mix(q, k) for q in points]
+        p.trail(band, wide, kit.rgb(0xE9C68C), bright * fades)
+    }
+    p.trail(points, 0.20, kit.rgb(0xFFE0A8), 0.42 * fades)
+    p.trail(points, 0.06, kit.rgb(0xFFF8E8), 1.5 * fades)
+}
+fn spot(path: [(f32, f32, f32)], i: u64) -> kit.Vec3 { let (x, y, z) = path[i] ; kit.vec3(x, y, z) }

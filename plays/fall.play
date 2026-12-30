@@ -1,0 +1,16 @@
+# Who only stands there falls, and stands up again at the beginning, for no hearth stone was passed yet.
+seed 3
+level low
+tap begin
+hold right 60
+hold right+ahead 60
+hold right 20
+until state = lost within 90s
+expect bites >= 5
+wait 90
+tap begin
+wait 5
+expect state = playing
+expect health = 100
+expect falls = 1
+expect hero.x <= -57

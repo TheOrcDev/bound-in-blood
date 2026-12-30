@@ -1,0 +1,53 @@
+/// Who stands where. A pack sleeps until he comes near its middle, or until the pack before it is dead.
+namespace game
+
+/// x, z and how near he has to come; `after`: only when that pack is dead.
+struct Pack { x: f32, z: f32, near: f32, after: Option<u32>, who: Vec<(Kind, Name, f32, f32)> }
+fn packs() -> Vec<Pack> {
+    [
+        // the Fern Path: rootlings, first a few
+        Pack { x: -47.5, z: 0.0, near: 8.0, after: .None, who: [(.Rootling, .None, -47.6, -0.8), (.Rootling, .None, -46.2, 0.2), (.Rootling, .None, -48.6, 1.6)] },
+        Pack { x: -36.0, z: 1.0, near: 8.5, after: .None, who: [(.Rootling, .None, -36.6, 1.4), (.Rootling, .None, -35.0, 2.6), (.Rootling, .None, -34.4, -0.4), (.Rootling, .None, -37.4, 3.6), (.Rootling, .None, -33.4, 1.2), (.Rootling, .None, -38.4, 0.2)] },
+        // and their mother
+        Pack { x: -23.8, z: -0.8, near: 9.0, after: .None, who: [(.Rootling, .Knuckle, -22.6, -0.8), (.Rootling, .None, -24.6, 1.2), (.Rootling, .None, -24.8, -2.6), (.Rootling, .None, -21.4, 0.8), (.Rootling, .None, -21.6, -2.8)] },
+        // the clearing: the hounds
+        Pack { x: 0.5, z: 0.0, near: 9.5, after: .None, who: [(.Hound, .None, 3.4, -0.4), (.Hound, .None, 2.0, -5.0)] },
+        Pack { x: 3.0, z: 0.0, near: 14.0, after: .Some(3), who: [(.Hound, .None, 11.0, 0.6), (.Hound, .None, 7.4, -7.4), (.Hound, .None, 0.6, 8.0)] },
+        // over the brook
+        Pack { x: 24.6, z: 0.4, near: 9.5, after: .None, who: [(.Thrower, .None, 26.4, 1.0), (.Rootling, .None, 22.6, 0.4), (.Rootling, .None, 23.6, 1.8), (.Rootling, .None, 23.8, -1.4), (.Rootling, .None, 25.0, 0.2)] },
+        Pack { x: 37.0, z: 1.6, near: 9.5, after: .None, who: [(.Thrower, .None, 39.6, 3.8), (.Thrower, .None, 40.0, -1.4), (.Hound, .None, 38.0, 1.6), (.Hound, .None, 36.4, 0.4)] },
+        // the standing stones: Old Splitjaw
+        Pack { x: 48.0, z: -2.0, near: 9.0, after: .None, who: [(.Hound, .Splitjaw, 50.6, -2.0), (.Hound, .None, 48.4, -5.0), (.Hound, .None, 48.8, 1.4), (.Thrower, .None, 54.0, -1.0)] },
+        // the Wet Cave: first hall shadows
+        Pack { x: 78.5, z: -1.5, near: 9.5, after: .None, who: [(.Crawler, .None, 77.5, -5.2), (.Crawler, .None, 80.5, 2.8), (.Crawler, .None, 82.0, -2.5), (.Sporeback, .None, 83.2, -0.5)] },
+        // the side chamber with the chest
+        Pack { x: 91.5, z: -10.5, near: 8.5, after: .None, who: [(.Crawler, .None, 90.0, -12.0), (.Crawler, .None, 93.5, -10.5), (.Crawler, .None, 90.5, -8.8), (.Sporeback, .None, 93.2, -12.4)] },
+        // the black pool and the passage
+        Pack { x: 99.5, z: 2.2, near: 9.5, after: .None, who: [(.Sporeback, .None, 97.0, -1.2), (.Sporeback, .None, 101.2, 2.2), (.Crawler, .None, 103.5, 4.5), (.Crawler, .None, 105.5, 1.5), (.Crawler, .None, 101.8, 5.8)] },
+        // deep cave before the final hearth stone
+        Pack { x: 110.5, z: 5.5, near: 8.5, after: .None, who: [(.Crawler, .None, 110.0, 3.2), (.Crawler, .None, 112.5, 8.0), (.Crawler, .None, 109.2, 7.6), (.Sporeback, .None, 113.2, 4.2)] },
+        // new ones go to the end, so that what was kept before still fits (loot.blood). The moss troll before the cave
+        Pack { x: 59.0, z: 3.4, near: 8.0, after: .None, who: [(.Troll, .None, 59.6, 3.6)] },
+        // the Lamp Eater at the black pool
+        Pack { x: 101.5, z: 1.6, near: 8.5, after: .None, who: [(.Crawler, .LampEater, 103.2, 2.8)] },
+        // the Hall under the Tree: the Buried Stag
+        Pack { x: 132.0, z: 0.0, near: 11.0, after: .None, who: [(.Stag, .Buried, 134.0, -0.6)] },
+    ]
+}
+fn all_foes(seed: u64, ground: Ground) -> Vec<Foe> {
+    let (out, number): (Vec<Foe>, u32) = ([], 0)
+    let all = packs()
+    for p in 0..all.len() {
+        for (kind, name, x, z) in all[p].who {
+            let f = foe(kind, name, seed, number, ground.free(kit.vec3(x, 0.0, z), nature(kind).wide + 0.15))
+            f.pack = p.to_u32()
+            // tougher the deeper he goes
+            f.most *= 1.0 + 0.20 * (level_at(f.home) - 1).to_f32()
+            f.health = f.most
+            f.act = if kind == .Rootling { .Under } else { .Waits }
+            out.push(f)
+            number += 1
+        }
+    }
+    out
+}

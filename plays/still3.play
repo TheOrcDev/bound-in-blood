@@ -1,0 +1,10 @@
+# The Wet Cave: first hall with fire bowls, hero lantern, crawlers and a sporeback.
+seed 1003
+level medium
+hold begin 1
+wait 18
+hold throw 2 point 0.45 0.05
+wait 36
+expect hits >= 1
+expect sound.a_cave >= 1
+expect sound.a_music >= 1

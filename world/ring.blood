@@ -1,0 +1,39 @@
+namespace world
+
+// The first pair carries the lintel. Broken uprights leave paths through
+// the east and west of the circle. An open centre for Splitjaw.
+fn ring() -> Vec<(f32,f32,f32)> {
+    [(46.56,-5.3,1.0),(49.44,-5.3,1.0),(52.03,-4.58,0.87),(52.73,-1.92,0.5),
+     (50.85,1.64,0.59),(47.46,2.52,0.43),(44.45,0.95,0.83),(43.48,-3.13,0.62),(44.38,-5.22,0.93)]
+}
+fn standing(mut p:kit.Picture,v:View) {
+    for (x,z,h) in ring() {
+        let q = spot(x,z)
+        let centre = q.plus(kit.UP.times(h*1.38))
+        let reach = spot(-p.sun.x,-p.sun.z).times(2.8*h/p.sun.y)
+        if !seen(v,centre,1.79) && !seen(v,q.plus(reach.times(0.5)),0.85+reach.length()*0.5) { continue }
+        let a = if h >= 0.99 { if x<48.0 { 0.06f32 } else { 3.08 } } else { (x-48.0)*0.4+1.23*(x*4.8).cos() }
+        let lean = if h >= 0.99 { 0.0f32 } else { (x*2.67).sin()*0.13 }
+        p.add(kit.Thing {shape:.Model(v.models+16),at:q,size:kit.vec3(1.0,h,1.0),turn:kit.turn_about(kit.UP,a).then(kit.turn_about(kit.AHEAD,lean)),fades:true})
+        for i in 0..6u32 {
+            let k = x*4.85+i.to_f32()*2.38
+            let at = q.plus(spot(k.cos(),k.sin()).times(0.71+0.12*k.sin()))
+            let w = 0.56+0.19*k.sin()
+            put(mut p,v,if i%3==0 { SHALE } else { FERN },at,k,w*1.36,w*0.93,0xD5DBBB)
+            if i%2==1 { herb(mut p,v,SEDGE,q.plus(spot(k.sin(),k.cos()).times(0.77)),k,1.16,0.74,0xE4EABC) }
+        }
+    }
+    if !near_bank(v,-5.3,1.02) && seen(v,spot(48.0,-5.3),5.0) {
+        p.add(kit.Thing {shape:.Model(v.models+17),at:kit.vec3(48.04,2.83,-5.3),turn:kit.turn_about(kit.AHEAD,0.029),fades:true})
+        for i in 0..10u32 {
+            let x = 46.25+0.387*i.to_f32()
+            put(mut p,v,if i%3 == 0 { 12 } else { FERN },kit.vec3(x,3.05,-5.33),x*6.79,0.49,0.56,0xE2DFB2)
+        }
+    }
+    // Shattered lintels along the old approach, now half buried.
+    for (x,z,a) in [(37.6f32,4.2f32,-0.4f32),(40.1,-4.9,0.65),(56.4,5.63,0.16)] {
+        if seen(v,spot(x,z),2.9) {
+            p.add(kit.Thing {shape:.Model(v.models+17),at:kit.vec3(x,-0.04,z),turn:kit.turn_about(kit.UP,a),size:kit.vec3(0.74,0.69,0.77)})
+        }
+    }
+}

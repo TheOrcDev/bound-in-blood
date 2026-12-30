@@ -1,0 +1,6 @@
+# The Hall under the Tree: the Buried Stag, hurt, with roots coming up.
+seed 1006
+level medium
+hold begin 1
+wait 52
+expect alive = 1

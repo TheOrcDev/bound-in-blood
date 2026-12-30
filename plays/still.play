@@ -1,0 +1,7 @@
+# The four hounds round him, and the first blow: for pictures that are compared.
+seed 1000
+level medium
+hold strike 1 point 0.34 -0.36
+wait 2
+hold strike 40 point 0.34 -0.36
+expect hits >= 1

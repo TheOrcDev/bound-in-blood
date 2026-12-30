@@ -1,0 +1,12 @@
+# The bag: a point into the leap, a blue piece looked at, and all stands still meanwhile.
+seed 1004
+level medium
+hold begin 1
+wait 40
+tap bag
+wait 2
+hold strike 1 point 1.254 0.14
+wait 4 point 1.254 0.14
+expect points = 1
+wait 20 point 0.154 0.172
+expect bag.open = true

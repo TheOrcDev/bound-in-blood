@@ -1,0 +1,156 @@
+/// What the engine itself says about a figure: its clips, its joints, how tall it is, its shape at rest and the room it takes in its clips. `orc model`
+/// hands on the one, and measures the other.
+namespace game
+
+/// The card as JSON, or `{"what": .., "fix": ..}` when the engine doesn't take the file as a figure.
+@export("orc_card")
+pub fn orc_card(file: [u8], mut out: [u8]) -> u32 {
+    let text = try { figure.load(file)?.card() } catch { figure.Trouble { what, fix } => trouble(what, fix) }
+    if text.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, text) }
+    text.len().to_u32()
+}
+priv fn trouble(what: str, fix: str) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.key("what") ; w.str(what)
+    w.key("fix") ; w.str(fix)
+    w.end_object()
+    w.finish()
+}
+
+/// The figure as it stands at rest, without its bones: what is drawn of it, corner by corner, its materials and its pictures.
+/// cli/lib/figure.mjs reads this in the same order. Empty when it is no figure.
+@export("orc_at_rest")
+pub fn orc_at_rest(file: [u8], mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    match try figure.load(file) { .Ok(body) => put_all(body.model, mut b), .Err(_) => {} }
+    if b.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, b.view_of()) }
+    b.len().to_u32()
+}
+/// How much room it takes in its clips, `many` of them from the number `first` on: for each its seconds, and at 12 moments from its beginning to its
+/// end the lowest and the highest of x, y and z, in the file's own units. So a camera can be put where all of it is seen.
+@export("orc_moments")
+pub fn orc_moments(first: u32, many: u32, file: [u8], mut out: [u8]) -> u32 {
+    let b = std.bytes.Bytes.new()
+    match try figure.load(file) { .Ok(body) => for c in first.to_u64()..std.num.min((first + many).to_u64(), body.model.clips.len()) { put_moments(body.model, c, mut b) }, .Err(_) => {} }
+    if b.len() <= out.len() { let _ = std.slice.copy_bytes(mut out, b.view_of()) }
+    b.len().to_u32()
+}
+priv const MOMENTS: u64 = 12
+priv fn put_moments(m: model.Model, c: u64, mut b: std.bytes.Bytes) {
+    let (pose, places, palette, moved): (model.Pose, Vec<model.Affine>, Vec<f32>, Vec<f32>) = (m.rest_pose(), [], [], [])
+    let (long, mix) = (m.clips[c].length, model.Mixer.new())
+    put_f(mut b, long.to_f32())
+    for k in 0..MOMENTS {
+        // as `stay` stands: the end of a clip is its end, and not its beginning again
+        mix.clear(m)
+        let _ = mix.add_as(m, c, long * k.to_f64() / (MOMENTS - 1).to_f64(), 1.0, false)
+        mix.apply(m, .Sum, mut pose)
+        m.places(pose, mut places)
+        let (lo, hi): ([f32; 3], [f32; 3]) = ([std.f32.MAX, std.f32.MAX, std.f32.MAX], [-std.f32.MAX, -std.f32.MAX, -std.f32.MAX])
+        for i in 0..m.nodes.len() {
+            let .Some(which) = m.nodes[i].mesh else { continue }
+            stand(m, i, places, mut palette, mut moved)
+            // only what a triangle uses
+            for v in m.meshes[which].indices { for a in 0..3u64 { let x = moved[v.to_u64() * 6 + a] ; lo[a] = std.f32.min(lo[a], x) ; hi[a] = std.f32.max(hi[a], x) } }
+        }
+        for x in lo { put_f(mut b, x) }
+        for x in hi { put_f(mut b, x) }
+    }
+}
+/// Where the corners of one node's mesh are in a pose, and their normals: 6 numbers each.
+priv fn stand(m: model.Model, i: u64, places: [model.Affine], mut palette: Vec<f32>, mut moved: Vec<f32>) {
+    let .Some(which) = m.nodes[i].mesh else { return }
+    let mesh = m.meshes[which]
+    moved.clear()
+    if m.nodes[i].skin is .Some(s) {
+        palette.clear()
+        let _ = m.add_palette(s, places, mut palette)
+        mesh.skinned(palette, [x.weight for x in mesh.morphs], mut moved)
+    } else {
+        let at = places[i]
+        let zero = at.point(model.Vec3 {})
+        for v in 0..mesh.verts.len() / model.VERT_FLOATS {
+            let (p, n) = (corner(mesh.verts, v * model.VERT_FLOATS), corner(mesh.verts, v * model.VERT_FLOATS + 3))
+            for x in mesh.morphs { if x.weight != 0.0 { p = p.plus(corner(x.positions, v * 3).times(x.weight)) ; n = n.plus(corner(x.normals, v * 3).times(x.weight)) } }
+            p = at.point(p)
+            n = at.point(n).minus(zero).normalized()
+            for x in [p.x, p.y, p.z, n.x, n.y, n.z] { moved.push(x) }
+        }
+    }
+}
+priv fn put_all(m: model.Model, mut b: std.bytes.Bytes) {
+    let places: Vec<model.Affine> = []
+    m.places(m.rest_pose(), mut places)
+    let (palette, moved): (Vec<f32>, Vec<f32>) = ([], [])
+    let many = 0u64
+    for n in m.nodes { if n.mesh is .Some(_) { many += 1 } }
+    put_n(mut b, many)
+    for i in 0..m.nodes.len() {
+        let .Some(which) = m.nodes[i].mesh else { continue }
+        let mesh = m.meshes[which]
+        stand(m, i, places, mut palette, mut moved)
+        put_str(mut b, if m.nodes[i].name.is_empty() { mesh.name } else { m.nodes[i].name })
+        put_n(mut b, mesh.primitives.len())
+        for p in mesh.primitives { put_part(mesh, p, moved, mut b) }
+    }
+    put_n(mut b, m.materials.len())
+    for x in m.materials { put_material(x, mut b) }
+    put_n(mut b, m.textures.len())
+    for t in m.textures {
+        put_n(mut b, t.image)
+        for f in [t.mag, t.min, t.mip] { put_n(mut b, if f == .Linear { 1 } else { 0 }) }
+        for w in [t.wrap_u, t.wrap_v] { put_n(mut b, match w { .Repeat => 0, .Clamp => 1, .Mirror => 2 }) }
+    }
+    put_n(mut b, m.images.len())
+    for x in m.images {
+        put_str(mut b, x.name)
+        put_n(mut b, if x.kind == .Png { 0 } else { 1 })
+        put_n(mut b, x.bytes.len())
+        b.push_bytes(x.bytes)
+    }
+}
+priv fn put_part(mesh: model.Mesh, p: model.Primitive, moved: [f32], mut b: std.bytes.Bytes) {
+    put_n(mut b, if p.material is .Some(k) { k + 1 } else { 0 })
+    put_n(mut b, if mesh.colors.is_empty() { 0 } else { 1 })
+    put_n(mut b, if mesh.uv1.is_empty() { 0 } else { 1 })
+    put_n(mut b, p.vertex_count)
+    for v in p.first_vertex..p.first_vertex + p.vertex_count {
+        for k in 0..6u64 { put_f(mut b, moved[v * 6 + k]) }
+        for k in 6..8u64 { put_f(mut b, mesh.verts[v * model.VERT_FLOATS + k]) }
+        if !mesh.colors.is_empty() { for k in 0..4u64 { put_f(mut b, mesh.colors[v * 4 + k]) } }
+        if !mesh.uv1.is_empty() { for k in 0..2u64 { put_f(mut b, mesh.uv1[v * 2 + k]) } }
+    }
+    put_n(mut b, p.index_count)
+    for t in 0..p.index_count / 3 {
+        let at = p.first_index + t * 3
+        let (i, j, k) = (mesh.indices[at].to_u64(), mesh.indices[at + 1].to_u64(), mesh.indices[at + 2].to_u64())
+        // A joint that mirrors what hangs on it turns the triangles over. One that lay right in the file lies right here.
+        let over = with_normal(mesh.verts, model.VERT_FLOATS, i, j, k) * with_normal(moved, 6, i, j, k) < 0.0
+        for x in [i, if over { k } else { j }, if over { j } else { k }] { put_n(mut b, x - p.first_vertex) }
+    }
+}
+/// Above zero when the triangle looks where its first corners' normals look, below when it looks the other way.
+priv fn with_normal(all: [f32], wide: u64, i: u64, j: u64, k: u64) -> f32 {
+    let a = corner(all, i * wide)
+    let face = corner(all, j * wide).minus(a).cross(corner(all, k * wide).minus(a)).normalized()
+    let s = face.dot(corner(all, i * wide + 3).plus(corner(all, j * wide + 3)).plus(corner(all, k * wide + 3)))
+    if s > 0.0 { 1.0 } else if s < 0.0 { -1.0 } else { 0.0 }
+}
+priv fn put_material(x: model.Material, mut b: std.bytes.Bytes) {
+    put_str(mut b, x.name)
+    for v in x.base_color { put_f(mut b, v) }
+    for v in x.emissive { put_f(mut b, v) }
+    let cutoff: f32 = if x.alpha is .Mask(c) { c } else { 0.5 }
+    for v in [x.metallic, x.roughness, x.normal_scale, x.occlusion_strength, x.specular, cutoff] { put_f(mut b, v) }
+    put_n(mut b, match x.alpha { .Opaque => 0, .Mask(_) => 1, .Blend => 2 })
+    put_n(mut b, if x.double_sided { 1 } else { 0 })
+    for u in [x.base_texture, x.emissive_texture, x.metal_rough_texture, x.normal_texture, x.occlusion_texture] {
+        put_n(mut b, if u is .Some(t) { t.texture + 1 } else { 0 })
+        put_n(mut b, if u is .Some(t) { t.uv_set } else { 0 })
+    }
+}
+priv fn corner(all: [f32], at: u64) -> model.Vec3 { model.Vec3 { x: all[at], y: all[at + 1], z: all[at + 2] } }
+priv fn put_n(mut b: std.bytes.Bytes, v: u64) { b.push_u32_le(v.to_u32()) }
+priv fn put_f(mut b: std.bytes.Bytes, v: f32) { b.push_u32_le(v.to_bits()) }
+priv fn put_str(mut b: std.bytes.Bytes, s: str) { put_n(mut b, s.len()) ; b.push_str(s) }

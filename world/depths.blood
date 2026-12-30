@@ -1,0 +1,360 @@
+namespace world
+
+fn dusk(mut p:kit.Picture,v:View) {
+    let t = ((v.hero.x - 61.0) / 9.0).clamp(0.0,1.0)
+    let k = t*t*(3.0-2.0*t)
+    if k <= 0.0 { return }
+    p.sky = p.sky.mix(kit.rgb(0x473F36),k)
+    p.horizon = p.horizon.mix(kit.rgb(0x4C4032),k)
+    p.sun_color = p.sun_color.mix(kit.rgb(0x8497A2),k)
+    p.sun = p.sun.mix(kit.vec3(-0.31,0.93,-0.79),k)
+    p.shade += (0.157-p.shade)*k
+    p.exposure += (1.26-p.exposure)*k
+    p.vivid += (0.64-p.vivid)*k
+    p.haze += (104.0-p.haze)*k
+    p.mist += (0.095-p.mist)*k
+    p.mist_high = 1.15
+    p.bloom = 1.0+0.24*k
+    p.fade_radius += (4.72 - p.fade_radius)*k
+    // Softer cool fill in the vaulted passage. Keep the final hall dark.
+    let vault = k*((123.0-v.hero.x)/7.0).clamp(0.0,1.0)
+    p.sky = p.sky.mix(kit.rgb(0x53616E),vault)
+    p.horizon = p.horizon.mix(kit.rgb(0x71624E),vault)
+    p.shade += 0.083*vault
+    p.exposure += 0.081*vault
+    lamps(mut p,v)
+}
+// Fractures in the vault. Each shaft ends in the same split in the stone
+// that admits the light, with ribs of rock across the wide openings.
+fn windows() -> Vec<(f32,f32,f32)> {
+    [(71.3,-2.61,1.4),(79.1,-3.9,2.1),(88.8,1.6,1.5),(91.0,-11.3,1.27),(91.7,-7.86,1.46),
+     (100.3,-5.1,2.9),(106.0,3.8,1.32),(114.5,3.2,1.71),(124.3,-1.7,1.86),
+     (132.0,0.0,3.52),(135.0,-5.9,1.71),(139.4,3.54,1.93)]
+}
+fn opening(holes:[(f32,f32,f32)],x:f32,z:f32) -> bool {
+    for (a,b,r) in holes {
+        let dx = x-a
+        let dz = z-b
+        if dx.abs()>r*1.25 || dz.abs()>r { continue }
+        let across = dz+dx*0.49*a.sin()+0.16*(x*3.1+z*0.81).sin()
+        let taper = (1.0-dx.abs()/(1.25*r)).max(0.0)
+        let width = if a==100.3 || a==132.0 { 0.81f32 } else { 0.43 }
+        if across.abs() > r*width*taper.sqrt()+0.09*(x*8.6+z).cos() { continue }
+        let rib = dx-0.38*dz+0.07*(z*6.8).cos()
+        if (rib*5.7+a).sin()>0.81 || (across+0.18*r+0.12*dx).abs()<0.11 { continue }
+        return true
+    }
+    false
+}
+// Down-facing roof: only the shadow projects onto the walkable surface.
+// Merge each unbroken row, leaving chipped skylights in world metres.
+fn roof_corner(x:f32,z:f32) -> kit.Vec3 {
+    spot(x+0.15*(x*1.32+z*6.35).sin()+0.09*(z*8.81-x*2.45).cos(),z)
+}
+fn vault() -> kit.Mesh {
+    let m = kit.Mesh.new()
+    let holes = windows()
+    for i in 0..144u32 {
+        let z = -18.0+0.25*i.to_f32()
+        let from = 63.0f32
+        for j in 0..=352u32 {
+            let x = 63.0+0.25*j.to_f32()
+            if j == 352 || opening(holes,x,z) {
+                if x > from { m.quad(roof_corner(from,z),roof_corner(x,z),roof_corner(x,z+0.25),roof_corner(from,z+0.25)) }
+                from = x+0.25
+            }
+        }
+    }
+    m
+}
+fn depths(mut p:kit.Picture,v:View) {
+    // The projected openings stay over their pools and altars through the transition.
+    p.add(kit.Thing {shape:.Own(v.meshes+1),at:p.sun.times(4.7/p.sun.y)})
+    if (v.hero.x-103.0).abs() < 23.0 {
+        p.sea = .Some(kit.Sea {level:-0.093,color:kit.rgb(0x051115),clear:0.68,waves:0.79,foam:0.012})
+    }
+    if v.hero.x > 103.0 { hall(mut p,v) }
+    if (v.hero.x - 103.0).abs() < 19.0 {
+        reflections(mut p,v)
+        // A drowned lip of rock, broken by the tongues of mud. Short
+        // outcrops only where the bank projects over the deep side.
+        for (x,z,w,a) in [(98.22f32,-7.11f32,1.36f32,1.24f32),(98.12,-6.12,0.68,0.33),
+                (98.76,-4.29,1.17,0.85),(99.52,-3.04,0.83,0.38),(100.41,-2.61,1.03,-0.28),
+                (101.73,-2.46,0.49,-0.76),(102.8,-2.12,0.59,-0.63),(105.44,-2.64,1.43,-0.27),
+                (106.34,-3.21,0.92,0.2),(107.61,-4.98,1.17,1.23),(108.18,-6.35,0.75,1.33),
+                (105.84,-9.41,1.41,0.52),(103.49,-9.9,1.34,-0.37),(99.41,-8.84,1.39,-0.74)] {
+            let at = kit.vec3(x,-0.23,z)
+            if !seen(v,at,w*1.93) { continue }
+            let turn = kit.turn_about(kit.UP,a)
+            p.add(kit.Thing {shape:.Model(v.models+(if v.level>=2 { GRANITE } else { CRAG })),at,turn,size:kit.vec3(w*1.25,0.24+w*0.28,w*0.72),color:kit.rgb(0xBAB8BA),casts:false})
+            if w>0.81 && (v.level>=2 || at.far_from(v.hero)<5.2) {
+                p.add(kit.Thing {shape:.Model(v.models+40),at:at.plus(kit.UP.times(0.122)),turn,size:kit.vec3(w*0.87,0.43,w*0.97),color:kit.rgb(0x9B9085),casts:false})
+            }
+        }
+        for (x,z) in [(99.1f32,-3.34f32),(101.24,-2.1),(106.54,-3.36)] {
+            caps(mut p,v,spot(x,z),x+z)
+        }
+    }
+    for (x,z) in [(73.73f32,-6.29f32),(82.0,-6.26),(75.0,4.78),(85.62,5.23),(92.93,-12.1),(98.44,0.0),(106.0,8.0)] {
+        let q = spot(x,z)
+        if seen(v,q,1.8) {
+            caps(mut p,v,q,x)
+            put(mut p,v,CRAG,q.plus(spot(0.46,-0.41)),z,0.46,0.18,0xF5EFE7)
+        }
+    }
+    if v.hero.x < 133.0 { sediment(mut p,v) }
+    let line = edge()
+    for i in 0..line.len() {
+        let (x,z) = line[i]
+        let (u,w) = line[(i+1)%line.len()]
+        if x.max(u) < 63.0 || x.min(u)>v.hero.x+20.0 || x.max(u)<v.hero.x-21.0 { continue }
+        let a = spot(x,z)
+        let b = spot(u,w)
+        let dir = b.minus(a).unit_or(kit.RIGHT)
+        let out = spot(-dir.z,dir.x)
+        let count = (b.far_from(a)/1.33).ceil().max(1.0).to_u32()
+        for j in 0..count {
+            let q = a.mix(b,j.to_f32()/count.to_f32())
+            let t = q.x*5.49+q.z*7.32
+            let at = q.plus(out.times(1.48))
+            if !seen(v,at.plus(kit.UP.times(2.0)),6.1) { continue }
+            // Taper the near wall below the sight line instead of drawing the
+            // outside of a crag with the camera almost inside it.
+            let back = ((v.hero.z-q.z+1.2)/3.2).clamp(0.0,1.0)
+            let h = (1.51+2.42*back)*(0.93+0.19*t.sin())
+            let size = 1.84+0.35*(t*1.58).sin()
+            // The cave roof covers the floor. Exposed mineral teeth and
+            // the tilted upper facets catch cold light through the edge.
+            let rim = q.z < -3.2 && q.x>68.0 && (q.x<113.0 || (q.x>118.0 && q.z < -7.0))
+            if !inside(line,at) {
+                let stone = if rim { 0xEAE5DCu32 } else { 0xF5EFE7 }
+                put(mut p,v,CRAG,at.minus(kit.UP.times(0.33)),t,size,h,stone,!rim)
+            }
+            let ridge = at.plus(out.times(2.26))
+            // A second ridge on the outside of a concave turn would
+            // otherwise stand inside the adjoining chamber.
+            if (v.level>=2 || (back>0.38 && j%2==0)) && !inside(line,ridge) && (ridge.x < 86.0 || ridge.x > 98.0) {
+                put(mut p,v,CRAG,ridge,t*0.43,size*1.35,h*1.25,0x9E8D7F)
+            }
+            // The broad view keeps the silhouette. Spend the inner row on
+            // the part of the wall that catches the travelling light.
+            if v.level<2 && q.far_from(v.hero)>7.7 && (j%3!=0 || q.far_from(v.hero)>10.2) { continue }
+            put(mut p,v,CRAG,q,t+0.5,0.4,0.47,0xA19890)
+            if j%3 != 1 && seen(v,q,1.91) && (q.far_from(v.hero)<10.3 || j%3==0) {
+                let foot = q.plus(out.times(0.14))
+                let tone = if rim { 0xD5C9B6u32 } else { 0xFBF4EF }
+                p.add(kit.Thing {shape:.Model(v.models+18),at:foot,turn:kit.turn_about(kit.UP,t),size:kit.vec3(0.78,0.54+0.19*t.cos()+0.24*back,0.77),fades:true,casts:false,shaded:!rim,color:kit.rgb(tone)})
+                if t.sin()>0.41 && q.far_from(v.hero)<10.0 { caps(mut p,v,q.minus(out.times(0.40)),t) }
+            }
+        }
+    }
+    if seen(v,kit.vec3(66.0,2.4,-3.0),5.0) {
+        // Chips of the arch fallen across the mouth, following the transition to slate.
+        for (x,z) in [(65.23f32,-2.62f32),(65.74,-3.93),(65.04,-4.73),(66.81,-1.62)] {
+            put(mut p,v,SHALE,spot(x,z),x+z,1.42,1.74,0xC5C6C9)
+        }
+        for z in [-6.0f32,0.1] {
+            put(mut p,v,CRAG,spot(66.0,z),z,1.75,3.9,0xBBB2AD)
+            put(mut p,v,18,spot(64.42,z),z*3.1,0.56,0.88,0xDCD2BA)
+        }
+        // Shards fan out of both sides of the break between clay and slate.
+        for (x,z,w) in [(65.39f32,-5.77f32,0.73f32),(66.37,-5.18,0.58),(67.08,-5.28,0.82),(67.7,-5.88,0.49),(65.11,0.29,0.62),(66.48,-0.56,0.8),(67.01,0.12,0.51)] {
+            put(mut p,v,CRAG,spot(x,z).minus(kit.UP.times(0.084)),x+z,w,w*0.61,0xC7B6A8)
+            if v.level>=2 || (x+z).sin()>0.06 {
+                put(mut p,v,38,spot(x+0.13,z*0.86-0.34),x-z,w,0.81,0xAC9F8D)
+            }
+        }
+        if !near_bank(v,-3.0,3.47) {
+            p.add(kit.Thing {shape:.Model(v.models+CRAG),at:kit.vec3(66.1,2.79,-3.0),turn:kit.turn_about(kit.AHEAD,0.12),size:kit.vec3(1.7,1.8,4.14),fades:true,color:kit.rgb(0x98989F)})
+        }
+    }
+    for (x,z,r) in windows() {
+        let q = spot(x,z)
+        if !seen(v,q,4.0) { continue }
+        // Stop above the lit rock. Follow the same ray as the skylight
+        // so the soft end stays over its patch of sun on the floor.
+        for j in 0..5u32 {
+            let phase = x+j.to_f32()*4.6
+            let dx = ((j.to_f32()-2.0)*0.27+0.21*phase.sin())*r
+            let b = q.plus(spot(dx,-dx*0.49*x.sin()))
+            let width = if j==2 { 1.49f32 } else { 0.66+0.28*(j.to_f32()*2.13+x).cos() }
+            let tail = b.plus(p.sun.times((0.39+0.27*phase.cos())/p.sun.y))
+            let at = b.plus(p.sun.times((4.5+0.65*dx)/p.sun.y))
+            p.sprites.push(kit.Sprite {at,tail,size:width*r,bright:0.32,fade:if x==100.3 { 0.068 } else { 0.047 },color:kit.rgb(0x9CC8DF)})
+        }
+        p.motes(84,"moisture",q.plus(kit.UP),kit.vec3(3.0,2.0,2.4),19,kit.rgb(0x94B2D3),0.49)
+    }
+}
+
+// Small runs of broken shale, gravel and root fans beyond the fighting lanes.
+fn sediment(mut p:kit.Picture,v:View) {
+    for (x,z,a,w) in [(69.4f32,-4.9f32,1.5f32,0.9f32),(71.4,-3.6,1.2,0.88),(72.3,-2.7,0.63,0.53),
+        (74.7,-5.76,1.96,0.72),(76.0,-6.43,1.5,0.47),(71.57,0.38,0.79,1.21),
+        (73.9,2.14,1.53,0.71),(76.3,3.7,1.05,1.26),(79.8,-5.14,0.82,0.65),
+        (81.0,-4.86,1.77,0.94),(82.42,1.52,0.66,1.05),(84.6,-5.38,2.13,0.78),
+        (87.35,1.8,1.22,0.78),(90.3,-9.6,0.79,0.68),(93.7,-10.9,1.21,0.83),
+        (90.2,-2.58,0.48,1.22),(92.3,-5.63,2.33,0.61),(94.6,-5.31,0.46,0.88),
+        (96.2,-5.88,1.1,1.2),(93.13,-1.33,1.03,0.66),(97.25,-3.71,0.77,0.81),
+        (99.43,-1.91,2.19,1.0),(101.51,-0.97,1.79,0.62),(105.77,7.44,0.7,1.12),
+        (112.53,2.62,2.74,0.94),(116.4,6.1,1.38,0.87)] {
+        let q = spot(x,z)
+        if !seen(v,q,1.7*w) { continue }
+        put(mut p,v,38,q,a+1.57,w*0.84,1.52,0xC9BCB1)
+        if q.far_from(v.hero)<5.9 {
+            p.add(kit.Thing {shape:.Model(v.models+40),at:q.minus(kit.UP.times(0.014)),turn:kit.turn_about(kit.UP,a),size:kit.vec3(w*0.52,0.22,w*0.77),casts:false,color:kit.rgb(0xCDB89F)})
+        }
+    }
+    // Overlapping shelves on the cold edge behind the first two bowls.
+    for (x,z,s) in [(73.84f32,-7.76f32,0.9f32),(74.53,-7.56,0.58),(78.46,-7.38,0.68),(79.11,-7.84,0.82),(81.81,-7.48,0.92),(82.66,-7.72,0.75)] {
+        let q = spot(x,z)
+        if q.far_from(v.hero)<8.7 {
+            let turn = kit.turn_about(kit.AHEAD,0.28).then(kit.turn_about(kit.UP,x*3.49))
+            p.add(kit.Thing {shape:.Model(v.models+18),at:q.minus(kit.UP.times(0.041)),turn,size:kit.vec3(s*1.04,s*0.14,s*0.84),color:kit.rgb(0xE2DAD5),casts:false,shaded:false})
+            if s>0.84 { put(mut p,v,18,q,x*1.43,s*0.61,0.44,0xDFC09E,false) }
+        }
+    }
+    // Broken ledges beside the spring and the last hearth. Keep the
+    // stones on the bank, well below a shin in the walking lanes.
+    for (x,z,w,a) in [(97.35f32,-2.16f32,1.22f32,-0.83f32),(99.62,-1.62,0.93,0.23),
+        (101.86,-1.61,1.04,-0.33),(104.27,-1.85,1.21,-0.61),(106.04,-2.42,1.53,0.73),
+        (107.83,0.84,1.14,0.42),(109.26,1.47,1.23,-0.55),(111.69,1.51,0.89,-0.61),
+        (113.54,0.62,1.61,-0.32),(114.73,1.15,0.68,0.23),(117.56,-0.84,1.47,0.79)] {
+        let q = spot(x,z)
+        if !seen(v,q,w*1.65) { continue }
+        let turn = kit.turn_about(kit.AHEAD,0.17*a).then(kit.turn_about(kit.UP,a))
+        p.add(kit.Thing {shape:.Model(v.models+18),at:q.minus(kit.UP.times(0.019)),turn,size:kit.vec3(w*0.86,w*0.081,w*0.64),color:kit.rgb(0xE9E0C8),casts:false})
+        put(mut p,v,38,q.plus(spot(w*0.49,w*0.34)),a+0.97,1.06,0.89,0xBAAB9E)
+    }
+    // The amber side of each mineral fan sits in the bowl footprint.
+    // The first step leads down to the exposed gravel on the floor.
+    for q in bowls() {
+        let w = 0.49+0.07*q.x.sin()
+        let at = q.plus(spot(0.19,-0.23))
+        if seen(v,at,1.3) {
+            put(mut p,v,38,at.plus(spot(0.13,0.43)),q.x,1.05,0.88,0x645748)
+            put(mut p,v,SHALE,at.plus(spot(-0.25,0.15)),q.z,1.31,0.74,0x887563)
+            p.add(kit.Thing {shape:.Model(v.models+18),at,turn:kit.turn_about(kit.UP,q.x),size:kit.vec3(w,w*0.44,w*0.82),casts:false,color:kit.rgb(0xE2CCB0)})
+        }
+    }
+    // Keep tall teeth in the wall and pool silhouettes. The floor
+    // inside the walking outline takes only the low, eroded stumps.
+    for (x,z,a,w) in [(71.2f32,-9.6f32,-0.46f32,1.19f32),(73.6,-11.23,0.29,1.08),
+        (77.4,-12.52,-0.28,1.46),(82.2,-11.1,-0.48,1.62),(84.6,-9.88,-0.4,1.15),
+        (86.1,-7.95,-0.57,1.37),(96.8,-7.3,1.56,1.01),(96.52,-6.47,1.03,0.94),
+        (89.17,-15.5,0.4,1.45),(105.9,14.23,1.3,1.18),(112.7,11.83,0.7,1.22)] {
+        let q = spot(x,z)
+        if !seen(v,q.plus(kit.UP),2.6) { continue }
+        put(mut p,v,CRAG,q,a,w,w*0.87,0xF5E6D6)
+        for j in 0..2u32 {
+            let at = q.plus(kit.vec3((j.to_f32()-0.5)*0.63,0.09,0.35).turned(a))
+            let h = (0.53+0.24*(x+4.27*j.to_f32()).sin())*w
+            p.add(kit.Thing {shape:.Model(v.models+18),at,turn:kit.turn_about(kit.UP,x+a+j.to_f32()),size:kit.vec3(w*0.72,h,w*0.52),casts:false,fades:true,shaded:z>=0.0})
+        }
+    }
+    for (x,z,w) in [(70.7f32,-4.02f32,0.75f32),(71.14,1.12,0.58),(74.44,3.07,0.85),
+        (75.6,-6.65,0.69),(80.96,-5.86,0.78),(83.1,3.56,0.91),(87.9,-4.54,0.71),
+        (90.47,-13.23,1.02),(94.78,-6.19,0.8),(90.52,-2.2,0.79),
+        (97.78,-4.23,0.7),(99.43,-2.86,0.64),(104.04,8.52,0.91),(111.0,0.12,0.92)] {
+        let q = spot(x,z)
+        if !seen(v,q,1.88) || q.far_from(v.hero)>10.0 { continue }
+        let lift = 0.12+0.06*(x-z).cos()
+        p.add(kit.Thing {shape:.Model(v.models+18),at:q,turn:kit.turn_about(kit.UP,x-z),size:kit.vec3(w,w*lift,0.87*w),casts:false,fades:true})
+        put(mut p,v,RUBBLE,q.minus(kit.UP.times(0.082)),x-z,w*0.79,w*lift,0xEDDECB)
+        if (x<75.0 || x>82.0) && (x<92.0 || x>96.0) { caps(mut p,v,q.plus(spot(0.43*w,0.55*w)),z-x) }
+    }
+}
+fn caps(mut p:kit.Picture,v:View,q:kit.Vec3,turn:f32) {
+    if !seen(v,q,1.75) || (v.level<2 && q.far_from(v.hero)>8.4) { return }
+    let w = 0.83+0.18*(turn*2.9+q.x*0.91).cos()
+    put(mut p,v,27,q,turn,w,w,0xFFFFFF)
+    // The cap carries a faint cool halo without consuming a lamp slot.
+    for i in 0..6u32 {
+        let h = [0.39f32,0.31,0.52,0.24,0.18,0.26][i.to_u64()]
+        let a = i.to_f32()*2.39
+        let d = i.to_f32()*0.064
+        let at = q.plus(kit.vec3(0.02+d*a.cos(),h+0.009,d*a.sin()).turned(turn).times(w))
+        p.sprites.push(kit.Sprite {at,tail:at,size:h*0.64*w,color:kit.rgb(0xA8EFCE),bright:0.17,fade:0.29})
+    }
+}
+fn reflections(mut p:kit.Picture,v:View) {
+    // Drips break the reflection. Only portions of the two wave crests
+    // catch the skylight as they travel away from each impact.
+    for (x,z) in [(98.93f32,-5.36f32),(101.24,-3.69),(104.54,-5.0),(106.8,-6.71)] {
+        if !seen(v,spot(x,z),1.1) { continue }
+        let cycle = v.time*(0.5+0.12*z.sin())+x*0.47
+        let phase = cycle-cycle.floor()
+        for j in 0..2u32 {
+            let age = phase-j.to_f32()*0.13
+            if age<=0.0 { continue }
+            let radius = 0.036+age*0.58
+            let strength = (1.0-age)*(age*12.0).min(1.0)*(1.0-j.to_f32()*0.48)
+            for i in 0..26u32 {
+                let a = i.to_f32()*0.24166
+                let glow = a.sin().abs()*(0.68+0.32*(a*5.0+age*8.0+x).sin())
+                if glow<0.54 { continue }
+                let q = kit.vec3(x+radius*a.cos(),-0.084,z+radius*a.sin())
+                let d = spot(-a.sin(),a.cos()).times(0.119*radius)
+                p.sprites.push(kit.Sprite {at:q.plus(d),tail:q.minus(d),size:0.034,color:kit.rgb(0x90BFD8),bright:0.099,fade:strength*glow})
+            }
+        }
+    }
+    // A ribbon of skylight breaks over small wave crests. Touching
+    // arcs travel together and fade at the ends of each crest.
+    for (x,z) in [(98.68f32,-5.8f32),(99.52,-4.94),(100.42,-3.94),(101.4,-5.17),(103.6,-3.4),(105.22,-6.1)] {
+        if !seen(v,spot(x,z),1.68) { continue }
+        for i in 0..11u32 {
+            let a = i.to_f32()*2.399+x*2.7
+            let t = a*7.56+v.time*(1.73+0.39*a.sin())
+            let q = kit.vec3(x+0.31*a.sin()+0.084*t.cos(),-0.084,z+1.04*(a*1.73).cos()+0.091*t.sin())
+            let shine = 0.5+0.5*t.sin()
+            let span = 0.108+0.15*(0.5+0.5*(a*2.7).cos())
+            for j in 0..3u32 {
+                let side = j.to_f32()-1.0
+                let phase = a+t+side*1.02
+                let crest = q.plus(spot(side*span*0.53,0.047*phase.cos()))
+                let along = spot(span*0.27,-0.023*phase.sin())
+                let edge = 1.0-0.51*side.abs()
+                p.sprites.push(kit.Sprite {at:crest.minus(along),tail:crest.plus(along),size:0.081+0.059*shine*edge,color:kit.rgb(0x88BAD9),bright:0.054,fade:shine*shine*edge})
+            }
+        }
+    }
+}
+
+fn hall(mut p:kit.Picture,v:View) {
+    // Keep the entire impact surface stationary while the camera passes.
+    // The braided crowns turn back into the floor below three metres.
+    for q in pillars() {
+        if !seen(v,q.plus(kit.UP.times(1.4)),4.4) { continue }
+        let height = (if q.z>0.0 { 0.88f32 } else { 0.97 })+0.075*(q.x+q.z).sin()
+        p.add(kit.Thing {shape:.Model(v.models+26),at:q,size:kit.vec3(1.0,height,1.0),turn:kit.turn_about(kit.UP,q.x+q.z),fades:true,shaded:false})
+        for i in 0..9u32 {
+            if v.level<2 && i%2==1 { continue }
+            let a = q.z+i.to_f32()*2.38+0.65*(q.x*1.52).cos()
+            let foot = q.plus(spot(a.sin(),a.cos()).times(1.06+0.19*(a*3.1).cos()))
+            put(mut p,v,CRAG,foot,a,0.39,0.28,0x887E72)
+            if i==0 || i==4 { put(mut p,v,38,foot,a,1.13,1.13,0xA89480) }
+            if i%4 == 2 && (v.level>=2 || i==2) { caps(mut p,v,foot,a) }
+        }
+    }
+    // Only the back wall supports the giant roots of the vault.
+    for (x,z) in [(123.8f32,-12.7f32),(128.7,-14.5),(134.4,-14.0),(139.6,-12.9)] {
+        let q = spot(x,z)
+        if seen(v,q.plus(kit.UP.times(4.0)),6.2) { p.add(kit.Thing {shape:.Model(v.models+26),at:q,size:kit.vec3(1.38,3.6,1.49),turn:kit.turn_about(kit.UP,x),fades:true,casts:false,shaded:false}) }
+    }
+    // Exposed bedrock where the great roots have lifted the floor.
+    for (x,z,r) in [(128.02f32,-2.61f32,0.68f32),(128.7,-2.45,0.4),(128.11,-1.69,0.52),
+          (129.34,4.18,0.41),(129.8,4.43,0.36),(134.85,3.8,0.58),
+          (135.63,3.22,0.44),(136.07,-2.94,0.63),(135.51,-3.18,0.39)] {
+        put(mut p,v,CRAG,spot(x,z).minus(kit.UP.times(0.021)),x*3.71+z,r,0.059,0xCBBCAB)
+    }
+}
+
+fn inside(line:Vec<(f32,f32)>,q:kit.Vec3) -> bool {
+    let yes = false
+    for i in 0..line.len() {
+        let (x,z) = line[i]
+        let (u,w) = line[(i+1)%line.len()]
+        if (z>q.z)!=(w>q.z) && q.x < x+(u-x)*(q.z-z)/(w-z) { yes = !yes }
+    }
+    yes
+}

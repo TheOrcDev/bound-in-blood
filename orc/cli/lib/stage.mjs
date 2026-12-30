@@ -1,0 +1,233 @@
+// A game on its page in the browser without a window, driven step by step. `orc see` and `orc check` look through this.
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { CLI, launch } from './browser.mjs';
+import { assetsOf, filesIn, reader } from './project.mjs';
+import { stopped } from './say.mjs';
+
+export const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.txt': 'text/plain', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.glb': 'model/gltf-binary' };
+// Nothing comes from anywhere else, as it will be when the game is a plain folder on the web.
+export const ONLY_HERE = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:";
+
+/** `files`: what is asked for below assets/ and doesn't lie in the game: { name: bytes }. */
+function serve(game, wasm, files = {}) {
+  const web = path.join(CLI, 'web'), pages = new Set(fs.readdirSync(web)), assets = game ? assetsOf(game) : new Map();
+  const server = http.createServer((ask, answer) => {
+    let name;
+    try { name = decodeURIComponent(new URL(ask.url, 'http://x').pathname).slice(1) || 'index.html'; } catch { name = ''; }
+    const body = name === 'game.wasm' ? wasm : name === 'blank' ? '<!doctype html>' : Object.hasOwn(files, name.slice(7)) && name.startsWith('assets/') ? files[name.slice(7)] : pages.has(name) ? fs.readFileSync(path.join(web, name)) : name.startsWith('assets/') && assets.has(name.slice(7)) ? fs.readFileSync(assets.get(name.slice(7))) : null;
+    answer.writeHead(body === null ? 404 : 200, { 'content-type': name === 'blank' ? 'text/html' : TYPES[path.extname(name).toLowerCase()] ?? 'application/octet-stream', 'content-security-policy': ONLY_HERE, 'cache-control': 'no-store' });
+    answer.end(body);
+  });
+  return new Promise((done, fail) => {
+    server.once('error', (e) => fail(stopped(`the page can't be served on this computer: ${e.code ?? e.message}`, 'Look whether 127.0.0.1 may be used here.', 'the page')));
+    server.listen(0, '127.0.0.1', () => done(server));
+  });
+}
+
+/** Where a line of a shader stands in the game's own files. */
+function sourceOf(game, near) {
+  if (!near) return null;
+  for (const folder of ['game', 'engine']) for (const f of filesIn(path.join(game, folder)).filter((n) => /\.(wgsl|blood)$/.test(n))) {
+    const line = fs.readFileSync(path.join(game, folder, f), 'utf8').split('\n').findIndex((l) => l.includes(near));
+    if (line >= 0) return `${folder}/${f}:${line + 1}`;
+  }
+  return null;
+}
+const FIXES = {
+  shader: 'Mend that line of the shader.',
+  card: 'The graphics card refused something the game asked for. Compare the sizes, formats and bindings of what the message names.',
+  file: 'Put the file there, or take its name out of the game. Capitals count.',
+  stream: 'Look at the calls of `Commands` in the drawing code.',
+  game: 'Look at what the game does at this step.',
+};
+
+// Seconds for one answer: drawing in software on a busy computer takes its time.
+const PATIENCE = Number(process.env.ORC_PATIENCE) || 90;
+export class Stage {
+  static async open(game, wasm, { width, height, seed = 1n, level = 'medium', files, ownEnd }) {
+    const s = new Stage();
+    s.game = game;
+    s.found = [];
+    try {
+      // One after the other, and what is open is closed whatever happens: an open server or browser keeps orc from ending.
+      s.browser = await launch({ ownEnd });
+      s.server = await serve(game, wasm, files);
+      s.page = await s.browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      s.page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) s.found.push({ kind: 'page', text: m.text() }); });
+      s.page.on('pageerror', (e) => s.found.push({ kind: 'page', text: e.message }));
+      await s.page.goto(`${s.address}/?tool&seed=${seed}&level=${level}`).catch((e) => { throw stopped(`the browser can't open the game's page: ${e.message.split('\n')[0]}`, 'Look whether 127.0.0.1 may be used here. Then run: orc doctor', 'the page'); });
+      const o = await s.ask(() => window.orc.then((x) => ({ ok: x.ok, wrong: x.wrong, about: x.about })));
+      s.stands = o.ok;
+      s.about = o.about;
+      if (!o.ok) s.found.push(o.wrong);
+      return s;
+    } catch (e) { await s.close(); throw e; }
+  }
+  /** Only a browser to work with pictures, without a game. */
+  static async paper() {
+    const s = new Stage();
+    s.found = [];
+    try { s.browser = await launch(); s.server = await serve(null, null); return s; } catch (e) { await s.close(); throw e; }
+  }
+  get address() { return `http://127.0.0.1:${this.server.address().port}`; }
+  /** Runs something in the page. A step that never ends would hold it for ever. */
+  async ask(work, given) {
+    if (this.hangs) throw Object.assign(new Error('the page doesn\'t answer any more'), { late: true });
+    let late;
+    const patience = new Promise((_, fail) => { late = setTimeout(() => { this.hangs = true; fail(Object.assign(new Error(`the page gave no answer for ${PATIENCE} seconds`), { late: true })); }, PATIENCE * 1000); });
+    try { return await Promise.race([this.page.evaluate(work, given), patience]); } finally { clearTimeout(late); }
+  }
+  /** `what`: start, go, draw or look of the page's `window.orc`. Null when the game failed; `problems()` says why. */
+  async do(what, ...given) {
+    try {
+      const r = await this.ask(async ([name, args]) => (await window.orc)[name](...args), [what, given]);
+      if (r.wrong) { this.found.push(r.wrong); this.stands = false; return null; }
+      return r.ok ?? true;
+    } catch (e) {
+      if (!e.late) throw e;
+      this.stands = false;
+      this.found.push({ kind: 'game', text: `${e.message}: a step or a picture doesn't end`, fix: 'Look for a loop that never ends. `orc play` names the step.' });
+      return null;
+    }
+  }
+  async problems() {
+    const own = this.stands === undefined ? [] : await this.ask(() => window.orc.then((x) => x.problems)).catch(() => []);
+    // A shader with a mistake makes everything that uses it invalid: the mistake alone is what to mend.
+    const all = [...own, ...this.found], shader = all.some((p) => p.kind === 'shader'), follows = (p) => shader && p.kind === 'card' && /due to a previous error|CreateShaderModule/.test(p.text);
+    const seen = new Set(), out = [];
+    for (const p of all.filter((x) => !follows(x))) {
+      const key = `${p.kind} ${p.text}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // Why a file isn't there is said in the same words as for a play, so orc check says it once.
+      const name = p.kind === 'file' && this.game ? /^assets\/(.*) didn't come$/.exec(p.text)?.[1] : null, files = name && reader(this.game);
+      if (files && !files.read(name)) { out.push({ kind: p.kind, ...files.problems()[0] }); continue; }
+      const where = p.kind === 'shader' ? sourceOf(this.game, p.near) ?? `a shader, line ${p.line}` : undefined;
+      out.push({ kind: p.kind, ...(where && { where }), what: `${p.text}${p.near ? `, in: ${p.near}` : ''}`, fix: p.fix ?? FIXES[p.kind] ?? 'Look at the page\'s own messages.' });
+    }
+    return out;
+  }
+  async picture() { return this.page.screenshot({ type: 'png', timeout: PATIENCE * 1000 }); }
+  /** The same without the words and boxes on top: they would hide that there is nothing under them. */
+  async bare() {
+    const words = (v) => this.ask((v) => { document.querySelector('#words').style.visibility = v; }, v);
+    await words('hidden');
+    try { return await this.picture(); } finally { await words(''); }
+  }
+  /** Texts that run out of the box they begin in, or out of the picture: { says, over, box }, `over` in hundredths of the picture's shorter side.
+   *  Measured where they are drawn, with the real letters. */
+  async overrun() {
+    return this.ask(() => {
+      const unit = Math.min(innerWidth, innerHeight) / 100, boxes = [], out = [], clear = (colour) => /, 0\)$/.test(colour);
+      for (const e of document.querySelector('#words').children) {
+        const r = e.getBoundingClientRect(), look = getComputedStyle(e);
+        if (!e.classList.contains('text')) { if (!clear(look.backgroundColor)) boxes.push(r); continue; }
+        if (clear(look.color) || !e.textContent.trim()) continue;
+        // The end that the game fixed: the right one, the middle or the left one.
+        const end = e.style.right ? 'right' : e.style.transform.startsWith('translate(-50%') ? 'middle' : 'left', x = end === 'middle' ? (r.left + r.right) / 2 : r[end], y = (r.top + r.bottom) / 2, hair = unit / 20;
+        // Words that only touch a box, as a name beside its key, don't begin in it.
+        const under = boxes.filter((b) => b.height >= r.height * 0.9 && (end === 'left' ? x > b.left - hair : x > b.left + hair) && (end === 'right' ? x < b.right + hair : x < b.right - hair) && y >= b.top && y <= b.bottom);
+        // The full part of a bar lies on the whole bar: what is written there belongs to the whole one.
+        const box = under.findLast((b, i) => !under.slice(0, i).some((u) => Math.abs(u.top - b.top) < unit && Math.abs(u.bottom - b.bottom) < unit && u.width > b.width));
+        const past = (left, right) => Math.max(left - r.left, r.right - right) / unit, outside = past(0, innerWidth), gone = outside > 0.3, over = gone ? outside : box ? past(box.left, box.right) : 0;
+        if (over > 0.3) out.push({ says: e.textContent, over: Math.round(over * 10) / 10, box: !gone });
+      }
+      return out;
+    });
+  }
+  /** A second page for work with pictures. */
+  serves = true;
+  async desk() {
+    if (!this.table) this.table = await this.browser.newPage();
+    if (this.table.url() === 'about:blank' && this.serves) await this.table.goto(`${this.address}/blank`);
+    return this.table;
+  }
+  /** How much there is to see: the colours of a picture and the share of the one there is most of. */
+  async colours(png) {
+    return (await this.desk()).evaluate(async (b64) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])), { width, height } = image;
+      const c = new OffscreenCanvas(width, height).getContext('2d');
+      c.drawImage(image, 0, 0);
+      const count = new Map();
+      for (const p of new Uint32Array(c.getImageData(0, 0, width, height).data.buffer)) count.set(p, (count.get(p) ?? 0) + 1);
+      const [p, n] = [...count].reduce((a, b) => (b[1] > a[1] ? b : a));
+      return { colours: count.size, most: `#${[p & 255, (p >> 8) & 255, (p >> 16) & 255].map((x) => x.toString(16).padStart(2, '0')).join('')}`, share: Math.round(n / (width * height) * 1000) / 1000 };
+    }, png.toString('base64'));
+  }
+  /** The share of places at which two pictures of one size differ. */
+  async differ(a, b) {
+    return (await this.desk()).evaluate(async (both) => {
+      const [x, y] = await Promise.all(both.map(async (b64) => { const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])), c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height).data; }));
+      let n = 0;
+      for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 12) n += 1;
+      return n / (x.length / 4);
+    }, [a.toString('base64'), b.toString('base64')]);
+  }
+  /** Several pictures on one sheet, each with its step on it. One that is null leaves its place empty. */
+  async sheet(pictures, { width, height, columns }) {
+    const b64 = await (await this.desk()).evaluate(async ({ all, width, height, columns }) => {
+      const c = new OffscreenCanvas(columns * (width + 4) - 4, Math.ceil(all.length / columns) * (height + 4) - 4), g = c.getContext('2d');
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, c.width, c.height);
+      for (const [i, p] of all.entries()) {
+        if (!p) continue;
+        const x = (i % columns) * (width + 4), y = Math.floor(i / columns) * (height + 4);
+        g.drawImage(await createImageBitmap(new Blob([Uint8Array.from(atob(p.png), (ch) => ch.charCodeAt(0))])), x, y);
+        g.font = '14px sans-serif';
+        g.fillStyle = '#000c';
+        g.fillRect(x, y + height - 20, g.measureText(p.label).width + 12, 20);
+        g.fillStyle = '#fff';
+        g.fillText(p.label, x + 6, y + height - 6);
+      }
+      const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(s);
+    }, { all: pictures.map((p) => p && ({ png: p.png.toString('base64'), label: p.label })), width, height, columns });
+    return Buffer.from(b64, 'base64');
+  }
+  /** Begins a film: { add(png), end() }. Both give the coded pictures that are ready since the last call, for webm.mjs. */
+  async film({ width, height, rate }) {
+    const desk = await this.desk();
+    const can = await desk.evaluate(async ({ width, height, rate }) => {
+      const config = { codec: 'vp8', width, height, bitrate: Math.max(1e6, width * height * rate * 0.15), framerate: rate };
+      if (!globalThis.VideoEncoder || !(await VideoEncoder.isConfigSupported(config)).supported) return false;
+      const film = { out: [], n: 0, wrong: null };
+      film.coder = new VideoEncoder({ output: (chunk) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); film.out.push({ at: Math.round(chunk.timestamp / 1000), key: chunk.type === 'key', data: btoa(s) }); }, error: (e) => { film.wrong = e.message; } });
+      film.coder.configure(config);
+      globalThis.film = Object.assign(film, { rate });
+      return true;
+    }, { width, height, rate });
+    if (!can) throw stopped('this browser can\'t write films', 'Run: orc doctor --install. Or use --strip.');
+    const ready = (out) => out.map((p) => ({ ...p, data: Buffer.from(p.data, 'base64') }));
+    return {
+      add: async (png) => ready(await desk.evaluate(async (b64) => {
+        const f = globalThis.film, image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]));
+        const frame = new VideoFrame(image, { timestamp: Math.round(f.n * 1e6 / f.rate) });
+        f.coder.encode(frame, { keyFrame: f.n % (f.rate * 4) === 0 });
+        frame.close();
+        f.n += 1;
+        return f.out.splice(0);
+      }, png.toString('base64'))),
+      end: async () => {
+        const r = await desk.evaluate(async () => { const f = globalThis.film; await f.coder.flush().catch((e) => { f.wrong ??= e.message; }); return { out: f.out, wrong: f.wrong }; });
+        if (r.wrong) throw stopped(`the film could not be written: ${r.wrong}`, 'Use --strip.');
+        return ready(r.out);
+      },
+    };
+  }
+  async close() {
+    this.server?.close();
+    this.server?.closeAllConnections();
+    // A page that hangs may keep the browser from closing itself. It gets a moment, and then orc ends all the same:
+    // Playwright ends its browser together with this process.
+    let late;
+    const enough = new Promise((done) => { late = setTimeout(done, this.hangs ? 500 : 5000); });
+    await Promise.race([this.browser?.close().catch(() => {}), enough]);
+    clearTimeout(late);
+    // Only if something still keeps orc open by then: its answer is written, and Playwright ends its browser with it.
+    if (this.hangs) setTimeout(() => process.exit(), 3000).unref();
+  }
+}

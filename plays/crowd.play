@@ -1,0 +1,6 @@
+# Thirty hounds at once: what is measured.
+seed 1030
+level medium
+hold begin 1
+wait 30
+expect alive = 30

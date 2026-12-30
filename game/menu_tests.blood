@@ -1,0 +1,234 @@
+/// The buttons: going on, beginning anew, and that nothing is lost by one press.
+namespace game
+
+/// The arrow in the middle of button `k`, and the left button pressed for one step.
+fn presses_button(mut g: Play, k: u64) {
+    let b = buttons(g)[k].clone()
+    points(mut g, 0.0, b.y, true)
+}
+fn points(mut g: Play, x: f32, y: f32, click: bool) {
+    let s = kit.Sound.new(kit.about("test"))
+    let to = kit.Moves { held: if click { kit.holding([STRIKE]) } else { 0 }, point_x: x / 50.0, point_y: -y / 50.0 }
+    Play.step(mut g, kit.Input { now: to, before: 0 }, mut s)
+    Play.step(mut g, kit.Input { now: kit.Moves { held: 0, ..to }, before: to.held }, mut s)
+}
+/// Someone who has rested at hearth stone `k`, with amber and a level.
+fn kept_at(k: u64) -> Play {
+    let g = begins(4, 0)
+    after(mut g, 1, [BEGIN])
+    g.hero.at = g.ground.free(world.hearths()[k].plus(kit.vec3(0.0, 0.0, -1.2)), HERO_WIDE)
+    g.goods.amber = 128
+    g.goods.learned = 60
+    g.goods.points = g.goods.level() - 1
+    for f in mut g.foes { if f.at.far_from(world.hearths()[k]) < 20.0 { f.at = kit.vec3(-58.0, 0.0, -20.0) } }
+    after(mut g, 2, [])
+    assert g.saved.len() > 0
+    g
+}
+fn loaded(text: str) -> Play { let g = begins(4, 0) ; Play.load(mut g, text) ; g }
+
+test "without a kept game there is one button, and any key or a click starts at once" {
+    for b in [BEGIN, STRIKE, DODGE, RIGHT] {
+        let g = begins(4, 0)
+        assert buttons(g).len() == 1 && buttons(g)[0].does == .Starts && !g.strange
+        after(mut g, 1, [b])
+        assert g.begun && g.state == .Playing && !g.asks
+    }
+}
+test "Continue is marked first, says where he goes on, and goes on there with all he had" {
+    for k in 0..4u64 {
+        let was = kept_at(k)
+        for by_mouse in [false, true] {
+            let g = loaded(was.saved)
+            let all = buttons(g)
+            assert all.len() == 2 && all[0].does == .GoesOn && g.chosen == 0
+            assert all[0].tells == "${place_of(.Some(k.to_u32()))},  level ${was.goods.level()},  128 amber"
+            // walking keys, a click beside the buttons and time start nothing
+            points(mut g, 48.0, -30.0, true)
+            after(mut g, 30, [])
+            assert !g.begun
+            if by_mouse { presses_button(mut g, 0) } else { after(mut g, 1, [BEGIN]) }
+            assert g.begun && g.state == .Playing && g.goods.amber == 128 && g.goods.level() == was.goods.level()
+            assert g.hero.at.far_from(world.hearths()[k]) < 2.6 && g.hero.act != .Blow(0) && g.saved == was.saved
+        }
+    }
+}
+test "a new game asks first, and only its second button throws away what was kept" {
+    let was = kept_at(1)
+    // the marked one keeps: twice Enter, twice Space, and Escape all lose nothing
+    for b in [BEGIN, DODGE, LEAVES] {
+        let g = loaded(was.saved)
+        after(mut g, 1, [BACK]) ; after(mut g, 1, []) ; after(mut g, 1, [BEGIN])
+        assert g.asks && g.chosen == 0 && !g.begun
+        after(mut g, 1, []) ; after(mut g, 1, [b])
+        assert !g.asks && !g.begun && g.goods.amber == 128 && Play.save(g) == was.saved
+    }
+    let g = loaded(was.saved)
+    presses_button(mut g, 1)
+    assert g.asks && !g.begun
+    points(mut g, 45.0, 30.0, true)
+    assert g.asks && Play.save(g) == was.saved
+    // at once it isn't believed
+    presses_button(mut g, 1)
+    assert g.asks && Play.save(g) == was.saved
+    after(mut g, 40, [])
+    presses_button(mut g, 1)
+    assert g.begun && g.state == .Playing && !g.asks && g.goods.amber == 0 && g.goods.level() == 1 && Play.save(g) != was.saved
+    assert g.hero.at.far_from(world.start()) < 1.0
+    assert !loaded(Play.save(g)).goes_on
+}
+test "the arrow that lies still leaves the choice to the keys, and one that moves takes it" {
+    let g = loaded(kept_at(0).saved)
+    after(mut g, 1, [])
+    let (first, second) = (buttons(g)[0].y, buttons(g)[1].y)
+    points(mut g, 1.0, second, false)
+    assert g.chosen == 1
+    let s = kit.Sound.new(kit.about("test"))
+    let still = kit.Moves { held: kit.holding([AHEAD]), point_x: 1.0 / 50.0, point_y: -second / 50.0 }
+    Play.step(mut g, kit.Input { now: still, before: 0 }, mut s)
+    Play.step(mut g, kit.Input { now: kit.Moves { held: 0, ..still }, before: 0 }, mut s)
+    assert g.chosen == 0
+    points(mut g, 2.0, second, false)
+    assert g.chosen == 1
+    points(mut g, 2.0, first, false)
+    assert g.chosen == 0
+}
+test "a broken text or one of a later version blocks nothing: it is told, and Start starts" {
+    let good = kept_at(1).saved
+    for text in ["broken!!!", "2 1 1 1", "${good} 7 7", "{\"version\": 9}", "1"] {
+        let g = loaded(text)
+        assert g.strange && !g.goes_on && buttons(g).len() == 1 && Play.save(g) == ""
+        presses_button(mut g, 0)
+        assert g.begun && g.state == .Playing
+    }
+    assert !loaded("").strange && !loaded(good).strange
+}
+test "after a fall Continue stands him up at the stone, and a new game asks there, too" {
+    for way in 0..4u32 {
+        let g = kept_at(1)
+        g.hero.at = g.hero.at.plus(kit.vec3(5.0, 0.0, 0.0))
+        g.hero.health = 1.0
+        let _ = bitten(mut g, 50.0, g.hero.at.plus(kit.RIGHT))
+        for _ in 0..400u32 { if g.state == .Lost { break } ; after(mut g, 1, []) }
+        assert g.state == .Lost
+        // whoever still hits in the fight takes nothing by mistake
+        after(mut g, 1, [STRIKE]) ; after(mut g, 1, []) ; after(mut g, 1, [DODGE])
+        assert g.state == .Lost && buttons(g).len() == 0
+        after(mut g, 70, [])
+        assert buttons(g).len() == 2 && g.chosen == 0
+        if way == 0 { after(mut g, 1, [BEGIN]) } else if way == 1 { presses_button(mut g, 0) } else if way == 2 { points(mut g, 46.0, -40.0, true) }
+        else { presses_button(mut g, 1) ; assert g.asks && g.state == .Lost ; after(mut g, 30, []) ; assert g.asks ; presses_button(mut g, 0) ; assert !g.asks && g.state == .Lost ; presses_button(mut g, 0) }
+        assert g.state == .Playing && g.hero.at.far_from(world.hearths()[1]) < 2.6 && g.hero.health > 50.0 && g.goods.amber == 86
+        // and a page that is closed on the fall screen shows Continue, too
+        let h = loaded(g.saved)
+        assert h.goes_on && h.goods.amber == 86 && buttons(h)[0].does == .GoesOn
+    }
+}
+test "a fall before the first stone is a game to go on with, too" {
+    let g = begins(4, 0)
+    after(mut g, 1, [BEGIN])
+    g.hero.health = 1.0
+    let _ = bitten(mut g, 50.0, g.hero.at.plus(kit.RIGHT))
+    after(mut g, 5, [])
+    let h = loaded(g.saved)
+    assert h.goes_on && buttons(h)[0].tells == "At the edge of the wood,  level 1,  0 amber"
+}
+/// He has fallen beside hearth stone 1, and the buttons are there in the next step.
+fn fallen() -> Play {
+    let g = kept_at(1)
+    g.hero.health = 1.0
+    let _ = bitten(mut g, 50.0, g.hero.at.plus(kit.RIGHT))
+    for _ in 0..400u32 { if g.state == .Lost { break } ; after(mut g, 1, []) }
+    assert g.state == .Lost
+    g
+}
+/// One walking key together with each key of the fight, at four speeds and in three rhythms. A case for each walking key and each screen, for one alone would be long on a slow computer.
+fn hammered(start: Play, walks: u32) -> bool {
+    let amber = start.goods.amber
+    if amber == 0 { return false }
+    for also in [DODGE, STRIKE, WHIRL, LEAP, RESTART, LEAVES] {
+        for (down, up) in [(1u32, 1u32), (2, 3), (5, 4), (9, 30)] {
+            // both at once each time; first the one and then both; and by turns
+            for rhythm in 0..3u32 {
+                let g = start.clone()
+                for _ in 0..24u32 {
+                    if g.state == .Playing { break }
+                    if rhythm == 0 { after(mut g, down, [walks, also]) ; after(mut g, up, []) }
+                    else if rhythm == 1 { after(mut g, down, [walks]) ; after(mut g, down, [walks, also]) ; after(mut g, up, []) }
+                    else { after(mut g, down, [walks, also]) ; after(mut g, up, []) ; after(mut g, down, [also]) ; after(mut g, up, [walks]) ; after(mut g, 1, []) }
+                }
+                if g.goods.amber < amber || g.goods.level() <= 1 { return false }
+            }
+        }
+    }
+    true
+}
+test "nobody who hammers S and the keys of the fight after a fall throws his game away" { assert hammered(fallen(), BACK) }
+test "nobody who hammers S and the keys of the fight on the first screen throws his game away" { assert hammered(loaded(kept_at(1).saved), BACK) }
+test "nobody who hammers D and the keys of the fight after a fall throws his game away" { assert hammered(fallen(), RIGHT) }
+test "nobody who hammers D and the keys of the fight on the first screen throws his game away" { assert hammered(loaded(kept_at(1).saved), RIGHT) }
+test "nobody who hammers W and the keys of the fight after a fall throws his game away" { assert hammered(fallen(), AHEAD) }
+test "nobody who hammers W and the keys of the fight on the first screen throws his game away" { assert hammered(loaded(kept_at(1).saved), AHEAD) }
+test "nobody who hammers A and the keys of the fight after a fall throws his game away" { assert hammered(fallen(), LEFT) }
+test "nobody who hammers A and the keys of the fight on the first screen throws his game away" { assert hammered(loaded(kept_at(1).saved), LEFT) }
+test "Enter with a walking key in the same step takes nothing, and the question isn't answered at once" {
+    let g = loaded(kept_at(1).saved)
+    after(mut g, 1, [])
+    after(mut g, 1, [BACK, BEGIN])
+    assert g.chosen == 1 && !g.asks
+    after(mut g, 1, []) ; after(mut g, 1, [BEGIN]) ; after(mut g, 1, [])
+    assert g.asks && g.chosen == 0
+    after(mut g, 1, [BACK]) ; after(mut g, 1, []) ; after(mut g, 1, [BEGIN])
+    assert g.asks && !g.begun
+    after(mut g, 40, []) ; after(mut g, 1, [DODGE])
+    assert g.asks && !g.begun
+    after(mut g, 1, []) ; after(mut g, 1, [BEGIN])
+    assert g.begun && g.goods.amber == 0
+}
+test "a long click on Start or Continue is no blow and sends him nowhere" {
+    for kept in [false, true] {
+        let g = if kept { loaded(kept_at(1).saved) } else { begins(4, 0) }
+        after(mut g, 3, [])
+        let (from, s, before) = (g.hero.at, kit.Sound.new(kit.about("test")), 0u32)
+        for k in 0..30u32 {
+            let held = if k < 12 { kit.holding([STRIKE]) } else { 0 }
+            Play.step(mut g, kit.Input { now: kit.Moves { held, point_y: -buttons_y(kept) / 50.0 }, before }, mut s)
+            before = held
+        }
+        assert g.begun && g.hero.at.far_from(from) < 0.05 && g.hero.goal.is_none() && g.hero.act != .Blow(0)
+    }
+}
+fn buttons_y(kept: bool) -> f32 { if kept { 20.0 } else { 24.0 } }
+test "an arrow that lay there before the buttons came chooses none of them" {
+    let g = fallen()
+    let (s, y) = (kit.Sound.new(kit.about("test")), 25.8f32)
+    for _ in 0..70u32 { Play.step(mut g, kit.Input { now: kit.Moves { point_y: -y / 50.0 }, before: 0 }, mut s) }
+    assert buttons(g).len() == 2 && g.chosen == 0
+    Play.step(mut g, kit.Input { now: kit.Moves { point_x: 0.01, point_y: -y / 50.0 }, before: 0 }, mut s)
+    assert g.chosen == 1
+}
+test "in a window that is taller than wide the arrow meets the buttons where they are drawn, in the bag too" {
+    for narrow in [1.0f32, 0.7, 0.5625, 0.4] {
+        let g = loaded(kept_at(1).saved)
+        after(mut g, 1, [])
+        for k in 0..2u64 {
+            let (s, b) = (kit.Sound.new(kit.about("test")), buttons(g)[k].clone())
+            // as the page gives it: halves of the height, while it is drawn in hundredths of the width
+            let to = kit.Moves { point_x: (k.to_f32() + 1.0) * narrow / 50.0, point_y: -b.y * narrow / 50.0, narrow }
+            Play.step(mut g, kit.Input { now: to, before: 0 }, mut s)
+            assert g.chosen == k
+        }
+        let (bx, by) = bag_at(7)
+        let (ax, ay) = arrow_of(kit.Moves { point_x: bx * narrow / 50.0, point_y: -by * narrow / 50.0, narrow })
+        assert spot_at(ax, ay) == .Bag(7)
+    }
+}
+test "Escape closes the bag, and begins no game" {
+    let g = begins(4, 0)
+    after(mut g, 1, []) ; after(mut g, 1, [LEAVES])
+    assert !g.begun
+    after(mut g, 1, []) ; after(mut g, 1, [BEGIN]) ; after(mut g, 1, []) ; after(mut g, 1, [OPENS]) ; after(mut g, 1, [])
+    assert g.bag_open
+    after(mut g, 1, [LEAVES])
+    assert !g.bag_open && g.state == .Playing
+}

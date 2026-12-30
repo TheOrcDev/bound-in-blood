@@ -1,0 +1,7 @@
+/// In which order the files come. Written by scripts/order.mjs out of where the game's own player needs each one first: change nothing here.
+namespace game
+
+/// What the first picture shows on medium. What low or high shows beside it the engine asks for by itself.
+fn first_files() -> Vec<str> { ["barbarian.glb", "w_fissure.glb", "w_starwort.glb", "w_bracken.glb", "w_snag.glb", "w_bough.glb", "w_elder.glb", "w_rubble.glb", "w_copse.glb", "w_fall.glb", "w_shale.glb", "w_grasses.glb", "w_sedge.glb", "w_caps.glb", "w_fern.glb", "axe.glb"] }
+/// All that the way needs after it, the soonest first. What isn't named comes last.
+fn later_files() -> Vec<str> { ["w_ancient.glb", "w_mould.glb", "w_hazel.glb", "w_granite.glb", "w_aspen.glb", "w_break.glb", "rootling.glb", "w_drop_amber.glb", "w_chest.glb", "w_lid.glb", "rootling-far.glb", "boot.glb", "mask.glb", "belt.glb", "w_glade.glb", "mantle.glb", "w_hearth.glb", "w_ford.glb", "hound-far.glb", "w_ruts.glb", "hound.glb", "axe-bone.glb", "w_shoal.glb", "w_crossing.glb", "thrower-far.glb", "thrower.glb", "w_circle.glb", "w_capstone.glb", "splinter.glb", "splitjaw.glb", "w_upright.glb", "axe-ember.glb", "troll-far.glb", "w_schist.glb", "w_flowstone.glb", "w_deep.glb", "bracer.glb", "w_ghostcaps.glb", "troll.glb", "w_brazier.glb", "crawler-far.glb", "sporeback.glb", "crawler.glb", "w_drop_amulet.glb", "w_heart.glb", "stag.glb", "w_colossus.glb", "w_spike.glb"] }

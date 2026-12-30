@@ -1,0 +1,259 @@
+/// The rules of the great ones: the moss troll, the Lamp Eater, the Buried Stag.
+namespace game
+
+/// The great one of a stage, and him beside it, with nothing begun yet.
+fn against(seed: u64, x: f32, z: f32) -> Play {
+    let g = on_stage(seed, 0, .None)
+    g.begun = true
+    g.state = .Playing
+    g.roots = []
+    g.foes[0].begin(.Comes)
+    g.foes[0].wait = 0
+    g.foes[0].health = g.foes[0].most
+    g.hero.at = g.ground.free(g.foes[0].at.plus(kit.vec3(x, 0.0, z)), HERO_WIDE)
+    g.foes[0].way = g.hero.at.minus(g.foes[0].at).level().unit_or(kit.RIGHT)
+    g.eye.jump_to(g.hero.at)
+    g
+}
+/// Until it does this, at most so many steps; whether it came to that.
+fn until(mut g: Play, act: Does, most: u32) -> bool {
+    for _ in 0..most { if g.foes[0].act == act { return true } ; after(mut g, 1, []) }
+    false
+}
+
+test "the troll's blow falls where the ring is: inside it hurts, outside it doesn't" {
+    for (away, hurts) in [(0.0f32, true), (3.2, false)] {
+        let g = against(TROLLED, 2.6, 0.0)
+        assert until(mut g, .Slams, 200)
+        // up to the last moment it could still turn
+        after(mut g, 40, [])
+        let (ahead, wide, _) = ring_of(.Troll)
+        let f = g.foes[0].clone()
+        g.hero.at = f.at.plus(f.way.times(ahead)).plus(kit.vec3(-f.way.z, 0.0, f.way.x).times(away))
+        assert !hurts || wide < 3.2
+        let before = g.hero.health
+        after(mut g, 24, [])
+        assert (g.hero.health < before) == hurts
+    }
+}
+test "the troll is stone in front and moss behind" {
+    let g = against(TROLLED, 2.6, 0.0)
+    let way = g.foes[0].way
+    let front = g.foes[0].clone()
+    let back = g.foes[0].clone()
+    let _ = front.hit(20.0, way.times(-1.0), false, 5)
+    let _ = back.hit(20.0, way, false, 5)
+    assert front.most - front.health < 13.0 && back.most - back.health > 27.0
+    // and light blows never stop it
+    assert front.act == .Comes && back.act == .Comes
+}
+test "the Lamp Eater goes for the nearest fire and puts it out, and is weaker in its light" {
+    let g = against(EATEN, 7.0, -4.0)
+    let lit = g.bowls.clone()
+    let seen_lit = false
+    for _ in 0..900u32 { after(mut g, 1, []) ; if g.foes[0].lit { seen_lit = true } ; g.hero.health = 100.0 ; if g.bowls != lit { break } }
+    assert g.bowls != lit && seen_lit
+    let in_light = g.foes[0].clone()
+    in_light.lit = true
+    in_light.health = in_light.most
+    let in_dark = in_light.clone()
+    in_dark.lit = false
+    let _ = in_light.hit(20.0, kit.RIGHT, false, 9)
+    let _ = in_dark.hit(20.0, kit.RIGHT, false, 9)
+    assert (in_light.most - in_light.health) > 2.0 * (in_dark.most - in_dark.health)
+}
+test "the Stag shows its run, runs, and is stuck where a pillar or a wall stops it" {
+    let g = against(HALL, -6.4, 0.5)
+    let (shown, ran, stuck) = (false, false, false)
+    for _ in 0..1500u32 {
+        after(mut g, 1, [])
+        g.hero.health = 100.0
+        let f = g.foes[0].act
+        if f == .Crouches { shown = true }
+        if f == .Charges { assert shown ; ran = true }
+        if f == .Stuck { assert ran ; stuck = true ; break }
+        // before a pillar, some way off, with nothing between
+        if f == .Comes {
+            let at = g.foes[0].at
+            for p in world.pillars() {
+                let before = g.ground.free(p.plus(at.minus(p).level().unit_or(kit.RIGHT).times(2.0)), HERO_WIDE)
+                if before.far_from(at) > 5.6 && before.far_from(at) < 11.0 && g.ground.straight(at, before, 0.6) { g.hero.at = before ; break }
+            }
+        }
+    }
+    assert shown && ran && stuck
+    // now blows count, and it can't turn
+    let f = g.foes[0].clone()
+    let before = f.health
+    let _ = f.hit(20.0, kit.RIGHT, false, 3)
+    assert before - f.health > 35.0
+    let way = g.foes[0].way
+    after(mut g, 60, [])
+    assert g.foes[0].act == .Stuck && g.foes[0].way == way
+    assert until(mut g, .Comes, 140)
+}
+test "nothing the Stag does carries it out of its hall" {
+    let g = against(HALL, -4.0, 2.0)
+    for n in 0..3000u32 {
+        after(mut g, 1, if n % 200 < 30 { [RIGHT] } else if n % 200 < 60 { [BACK] } else if n % 200 < 130 { [LEFT] } else { [AHEAD] })
+        g.hero.health = 100.0
+        let at = g.foes[0].at
+        assert g.ground.inside(at.x, at.z) && at.x > 112.0
+    }
+}
+test "at a third of its strength the roots wake: they show first, hurt who stays, and go away again" {
+    let g = against(HALL, -4.0, 0.0)
+    after(mut g, 200, [])
+    assert g.roots.is_empty()
+    g.foes[0].health = g.foes[0].most * 0.3
+    for _ in 0..400u32 { g.hero.health = 100.0 ; if !g.roots.is_empty() { break } ; after(mut g, 1, []) }
+    assert g.roots.len() == 6
+    // alone with the root under his feet
+    g.foes = []
+    let at = g.roots[0].at
+    g.roots = [Root { at, when: g.clock }]
+    g.hero.at = at
+    g.hero.act = .Free
+    g.hero.health = 100.0
+    let g2 = g.clone()
+    after(mut g, COMES_UP - 4, [])
+    assert g.hero.health == 100.0
+    after(mut g, 12, [])
+    assert g.hero.health < 100.0
+    after(mut g, 260, [])
+    assert g.roots.is_empty()
+    // who steps aside isn't hurt
+    g2.hero.at = g2.ground.free(at.plus(kit.vec3(2.2, 0.0, 0.0)), HERO_WIDE)
+    after(mut g2, COMES_UP + 20, [])
+    assert g2.hero.health == 100.0
+}
+test "the game is won when the Stag is dead, and one can walk on after it" {
+    let g = begins(4, 0)
+    g.begun = true
+    g.state = .Playing
+    let k: u64 = 0
+    for i in 0..g.foes.len() { if g.foes[i].kind == .Stag { k = i } }
+    assert g.foes[k].name == .Buried
+    let _ = g.foes[k].hit(100000.0, kit.RIGHT, true, 1)
+    assert g.foes[k].act == .Dead
+    after(mut g, 100, [])
+    assert g.state == .Playing
+    for _ in 0..300u32 { if g.state == .Won { break } ; after(mut g, 1, []) }
+    assert g.state == .Won
+    after(mut g, 80, [])
+    after(mut g, 2, [BEGIN])
+    assert g.state == .Playing
+    after(mut g, 400, [])
+    // it isn't won a second time
+    assert g.state == .Playing
+}
+test "what was kept before the great ones came still counts, and they are alive in it" {
+    let g = begins(4, 0)
+    g.begun = true
+    g.goods.amber = 77
+    for k in 0..5u64 { g.foes[k].begin(.Dead) }
+    keeps(mut g)
+    // the same text as it was written when the list was three shorter: the number of monsters is its tenth word, then comes one word for each
+    let many = g.foes.len()
+    let (old, k): (str, u64) = ("", 0)
+    for w in g.saved.split(" ") {
+        if k == 9 { old.push(" ${many - 3}") } else if k < 10 + many - 3 || k >= 10 + many { if k > 0 { old.push(" ") } ; old.push(w) }
+        k += 1
+    }
+    assert old != g.saved
+    let whole = begins(4, 0)
+    assert goes_on(mut whole, old)
+    assert whole.goods.amber == 77 && whole.foes[0].act == .Dead && whole.foes[whole.foes.len() - 1].act != .Dead
+}
+test "a great one that is dead stays dead, leaves its things once, and wakes no more roots" {
+    for seed in [TROLLED, HALL, EATEN] {
+        let g = against(seed, 3.0, 1.0)
+        assert g.foes[0].hit(100000.0, kit.RIGHT, true, 1)
+        for _ in 0..400u32 { after(mut g, 1, []) ; g.hero.health = 100.0 ; assert g.foes[0].act == .Dead && g.roots.is_empty() }
+        assert g.kills == 0
+    }
+}
+test "no rock and no water holds the Lamp Eater up on its way to a fire" {
+    // from the side chamber a wall lies before the nearest bowl, from north of the black pool the water
+    // he stays within the 31 metres on foot that ways are counted for
+    for (x, z, hero) in [(91.5f32, -10.5f32, 79.0f32), (101.0, -11.0, 93.0)] {
+        let g = against(EATEN, 7.0, -4.0)
+        g.foes[0].at = g.ground.free(kit.vec3(x, 0.0, z), 0.6)
+        g.hero.at = g.ground.free(kit.vec3(hero, 0.0, 1.0), HERO_WIDE)
+        let stood: u32 = 0
+        let longest: u32 = 0
+        let done = false
+        for _ in 0..1500u32 {
+            let before = g.foes[0].at
+            after(mut g, 1, [])
+            g.hero.health = 100.0
+            if g.foes[0].act == .Claws { done = true ; break }
+            stood = if g.foes[0].at.far_from(before) < 0.005 { stood + 1 } else { 0 }
+            if stood > longest { longest = stood }
+        }
+        let f = g.foes[0].clone()
+        let where = if done && longest < 60 { "" } else { "from $x: $done, $longest steps on one spot, at ${f.at.x} ${f.at.z}, ${g.ways.metres(f.at)} m to him" }
+        assert where == ""
+    }
+}
+test "who goes on after the Stag is not told once more that the wood is quiet" {
+    let g = begins(4, 0)
+    g.begun = true
+    for k in 0..g.foes.len() { if g.foes[k].kind == .Stag { g.foes[k].begin(.Dead) } }
+    keeps(mut g)
+    let end = begins(4, 0)
+    assert goes_on(mut end, g.saved) && !end.over
+    g.over = true
+    keeps(mut g)
+    let again = begins(4, 0)
+    assert goes_on(mut again, g.saved) && again.over && again.opened == g.opened
+    let other = begins(4, 0)
+    other.begun = true
+    other.opened[0] = true
+    keeps(mut other)
+    let on = begins(4, 0)
+    assert goes_on(mut on, other.saved) && !on.over && on.goes_on
+}
+/// How high a point is in the picture: 1 the upper edge, -1 the lower one.
+fn height_in(at: kit.Vec3, on: kit.Vec3, away: f32) -> f32 {
+    let (a, to) = (kit.degrees(TILT), at.minus(on.plus(kit.UP)))
+    (to.y * a.cos() - to.z * a.sin()) / ((away - to.y * a.sin() - to.z * a.cos()) * (kit.degrees(LENS) * 0.5).tan())
+}
+test "the Stag's head and his feet are both in the picture, wherever it stands around him" {
+    for (x, z) in [(0.0f32, -6.0f32), (0.0, -3.0), (5.0, -4.0), (6.0, 0.0), (-6.0, 0.0), (0.0, 4.0), (0.0, 8.0)] {
+        let hero = kit.vec3(0.0, 0.0, 0.0)
+        let on = between_them(hero, kit.vec3(x, 0.0, z), true)
+        assert height_in(kit.vec3(x, 5.2, z), on, FOR_STAG) < 0.98
+        assert height_in(hero, on, FOR_STAG) > -0.74 && height_in(hero.plus(kit.UP.times(1.9)), on, FOR_STAG) < 0.9
+        assert height_in(kit.vec3(x, 0.0, z), on, FOR_STAG) > -1.0
+    }
+}
+
+test "after a fall a great one keeps two thirds of its wounds, and everybody else is whole again" {
+    for (seed, left) in [(HALL, 0.6f32), (TROLLED, 1.0)] {
+        let g = against(seed, 2.6, 0.0)
+        let most = g.foes[0].most
+        g.foes[0].health = most * 0.4
+        stands_up(mut g)
+        assert (g.foes[0].health - most * left).abs() < 0.5 && g.foes[0].most == most
+    }
+}
+test "who walks out of the Stag's ring a third of a second after it shows isn't hurt, without a roll" {
+    for side in [1.0f32, -1.0] {
+        let g = against(HALL, 2.6 * side, 0.0)
+        assert until(mut g, .Slams, 200)
+        after(mut g, 20, [])
+        let before = g.hero.health
+        // on to the side it doesn't look to
+        after(mut g, 50, [if side > 0.0 { RIGHT } else { LEFT }])
+        assert g.hero.health == before
+    }
+}
+test "the Stag strikes only at whom its ring reaches" {
+    for x in [3.0f32, 4.2, 4.9, 5.1] {
+        let g = against(HALL, x, 0.0)
+        assert until(mut g, .Slams, 600)
+        let (before, wide, _) = ring_of(.Stag)
+        assert g.foes[0].at.far_from(g.hero.at) < before + wide
+    }
+}

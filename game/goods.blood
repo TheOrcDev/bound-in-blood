@@ -1,0 +1,295 @@
+/// What he finds, wears and becomes: items, the bag, amber, levels and the three lines of skill. Only numbers; loot.blood lets things fall
+/// and bag.blood shows them.
+///
+/// Kinds stand in the order in which the world's package draws them: 0 axe, 1 mask, 2 mantle, 3 belt, 4 bracers, 5 boots, 6 amulet.
+namespace game
+
+const KINDS: u32 = 7
+const BAG: u64 = 20
+/// What he wears: the axe of the right hand, that of the left, and then one place for each other kind.
+const WORN: u64 = 8
+const TOP: u32 = 8
+/// So much is needed for each level, beginning with the second.
+const NEEDS: [u32; 7] = [40, 100, 180, 290, 430, 600, 800]
+/// How often an axe can be made better.
+const BETTER: u32 = 5
+const MOST_RANK: u32 = 3
+
+/// Quality: 0 plain, 1 blue with one or two extras, 2 gold with a name and a rule of its own (`name`, counted from 1).
+@derive(Copy, Eq)
+pub struct Item { kind: u32, quality: u32 = 0, level: u32 = 1, better: u32 = 0, name: u32 = 0, one: u32 = 0, two: u32 = 0 }
+
+/// The extras of blue pieces, counted from 1.
+const HARM: u32 = 1
+const HEALTH: u32 = 2
+const ARMOUR: u32 = 3
+const SPEED: u32 = 4
+const RAGE: u32 = 5
+const LIFE: u32 = 6
+fn extra(what: u32, level: u32) -> f32 {
+    let l = level.to_f32()
+    if what == HARM { 4.0 + 2.0 * l } else if what == HEALTH { 8.0 + 4.0 * l } else if what == ARMOUR { 3.0 + l } else if what == SPEED { 3.0 + l } else if what == RAGE { 1.0 + 0.5 * l } else if what == LIFE { 1.0 + 0.5 * l } else { 0.0 }
+}
+/// What a piece does because of its kind.
+fn Item.own(i: Item) -> (u32, f32) {
+    let l = i.level.to_f32()
+    match i.kind {
+        0 => (HARM, 4.0 * l + 5.0 * i.better.to_f32() + 3.0 * i.quality.to_f32())
+        1 => (HEALTH, 5.0 * l + 3.0)
+        2 => (ARMOUR, 3.0 + 1.5 * l)
+        3 => (HEALTH, 4.0 * l + 6.0)
+        4 => (HARM, 2.0 * l + 2.0)
+        5 => (SPEED, 3.0 + l)
+        _ => (RAGE, 1.0 + 0.4 * l)
+    }
+}
+
+/// The gold pieces. `kind` says which place they take.
+const NOTCH: u32 = 1
+const HOMING: u32 = 2
+const WOLF: u32 = 3
+const HIDE: u32 = 4
+const ROOT: u32 = 5
+const NAILS: u32 = 6
+const HOOVES: u32 = 7
+const HEART: u32 = 8
+fn gold_kind(name: u32) -> u32 { if name <= 2 { 0 } else { name - 2 } }
+fn gold_name(name: u32) -> str {
+    match name { 1 => "Splitjaw's Grin", 2 => "The Homing Tooth", 3 => "Face of the Old Wolf", 4 => "Mother Knuckle's Hide", 5 => "Belt of the Angry Root", 6 => "The Nailed Fists", 7 => "Hooves of the Buried", _ => "Heart of Embers" }
+}
+fn gold_rule(name: u32) -> str {
+    match name {
+        1 => "The third blow strikes all round"
+        2 => "The thrown axe flies twice as far and hits half again as hard"
+        3 => "After a roll he is stronger for two seconds"
+        4 => "Below a third of his health he takes only half of every hit"
+        5 => "Whirling costs half"
+        6 => "Every kill gives back 4 health"
+        7 => "A leap lands half again as wide"
+        _ => "Whoever bites him is burnt"
+    }
+}
+fn kind_name(kind: u32) -> str { match kind { 0 => "Axe", 1 => "Horned mask", 2 => "Mantle", 3 => "Belt", 4 => "Bracers", 5 => "Boots", 6 => "Amulet", _ => "" } }
+fn Item.called(i: Item) -> str {
+    let base = if i.quality == 2 { gold_name(i.name) } else if i.quality == 1 {
+        let first = match i.one { 1 => "Biting", 2 => "Stout", 3 => "Barkhard", 4 => "Swift", 5 => "Raging", _ => "Bloodfed" }
+        "$first ${lower(kind_name(i.kind))}"
+    } else { let first = match i.level { 1 => "Worn", 2 => "Old", 3 => "Good", 4 => "Heavy", _ => "Fine" } ; "$first ${lower(kind_name(i.kind))}" }
+    if i.better > 0 { "$base +${i.better}" } else { base }
+}
+fn lower(s: str) -> str { let out = "" ; for c in s.chars() { std.text.push_scalar(mut out, if c >= 65 && c <= 90 { c + 32 } else { c }) } ; out }
+/// One line for what it gives: "+12 % harm".
+fn told(what: u32, much: f32) -> str {
+    let n = much.round().to_i64()
+    if what == HARM { "+$n % harm" } else if what == HEALTH { "+$n health" } else if what == ARMOUR { "$n % less hurt" } else if what == SPEED { "+$n % faster" } else if what == RAGE { "+$n rage for each hit" } else { "+$n health for each kill" }
+}
+fn Item.lines(i: Item) -> Vec<str> {
+    let (what, much) = i.own()
+    let out: Vec<str> = [told(what, much)]
+    if i.one > 0 { out.push(told(i.one, extra(i.one, i.level))) }
+    if i.two > 0 { out.push(told(i.two, extra(i.two, i.level))) }
+    if i.quality == 2 { out.push(gold_rule(i.name)) }
+    out
+}
+fn weigh(what: u32, much: f32) -> f32 { if what == HARM { much } else if what == HEALTH { much * 0.7 } else if what == ARMOUR { much * 1.5 } else if what == SPEED { much } else { much * 4.0 } }
+/// How good it is in all, only to tell which of two is worth wearing.
+fn Item.worth(i: Item) -> f32 {
+    let (what, much) = i.own()
+    weigh(what, much) + weigh(i.one, extra(i.one, i.level)) + weigh(i.two, extra(i.two, i.level)) + (if i.quality == 2 { 22.0f32 } else { 0.0 })
+}
+/// What the hearth stone gives for it, and what it asks to make an axe better.
+fn Item.melts(i: Item) -> u32 { (if i.quality == 2 { 25u32 } else if i.quality == 1 { 8 } else { 3 }) + i.level + i.better * 4 }
+fn Item.price(i: Item) -> u32 { 8 * (i.better + 1) + 2 * i.level }
+
+/// One thing by chance. `level`: how deep in the world, 1 to 5. `luck`: 0 to 1, the higher the better.
+fn found(mut r: std.rand.Rng, level: u32, least: u32) -> Item {
+    let luck = r.unit_f32()
+    let quality = std.num.max(least, if luck < 0.05 { 2 } else if luck < 0.36 { 1 } else { 0 })
+    if quality == 2 { return gold(1 + r.below(8).to_u32(), level) }
+    let kind = r.below(KINDS.to_u64()).to_u32()
+    let i = Item { kind, quality, level }
+    if quality == 1 {
+        i.one = 1 + r.below(6).to_u32()
+        // the second is another one, and only every other piece has it
+        if r.below(2) == 0 { i.two = 1 + (i.one + r.below(5).to_u32()) % 6 }
+    }
+    i
+}
+fn gold(name: u32, level: u32) -> Item { Item { kind: gold_kind(name), quality: 2, level, name } }
+
+/// All that stays when he falls.
+pub struct Goods {
+    worn: Vec<Option<Item>>
+    bag: Vec<Option<Item>>
+    amber: u32 = 0
+    /// What he has learned from fights in all, the points not yet spent, and the rank in Whirl, Leap and Axe throw.
+    learned: u32 = 0
+    points: u32 = 0
+    ranks: [u32; 3] = [0, 0, 0]
+}
+fn Goods.new() -> Goods {
+    let worn: Vec<Option<Item>> = Vec.filled(WORN, .None)
+    worn[0] = .Some(Item { kind: 0 })
+    worn[1] = .Some(Item { kind: 0 })
+    Goods { worn, bag: Vec.filled(BAG, .None) }
+}
+fn level_of(learned: u32) -> u32 { let l: u32 = 1 ; for n in NEEDS { if learned >= n { l += 1 } } ; l }
+fn Goods.level(g: Goods) -> u32 { level_of(g.learned) }
+/// How far he is on the way to the next level, 0 to 1.
+fn Goods.on_the_way(g: Goods) -> f32 {
+    let l = g.level().to_u64()
+    if l > NEEDS.len() { return 1.0 }
+    let from = if l == 1 { 0u32 } else { NEEDS[l - 2] }
+    (g.learned - from).to_f32() / (NEEDS[l - 1] - from).to_f32()
+}
+/// True when a level was reached.
+fn Goods.learns(mut g: Goods, much: u32) -> bool {
+    let before = g.level()
+    g.learned = std.num.min(g.learned + much, NEEDS[NEEDS.len() - 1])
+    let now = g.level()
+    g.points += now - before
+    now > before
+}
+fn Goods.spends(mut g: Goods, line: u64) -> bool {
+    if line > 2 || g.points == 0 || g.ranks[line] >= MOST_RANK { return false }
+    g.points -= 1
+    g.ranks[line] += 1
+    true
+}
+fn worth_of(x: Option<Item>) -> f32 { if x is .Some(i) { i.worth() } else { -1.0 } }
+/// The place a kind is worn at. An axe goes to the empty hand, or to the one with the worse axe.
+fn Goods.place_for(g: Goods, i: Item) -> u64 {
+    if i.kind > 0 { return i.kind.to_u64() + 1 }
+    if worth_of(g.worn[1]) < worth_of(g.worn[0]) { 1 } else { 0 }
+}
+/// Into the bag, or straight on when nothing is worn there. False: there is no room.
+fn Goods.takes(mut g: Goods, i: Item) -> bool {
+    let at = g.place_for(i)
+    if g.worn[at].is_none() { g.worn[at] = .Some(i) ; return true }
+    for k in 0..BAG { if g.bag[k].is_none() { g.bag[k] = .Some(i) ; return true } }
+    false
+}
+fn Goods.is_full(g: Goods) -> bool { !(g.bag.any { x => x.is_none() }) }
+/// Changes what is in the bag for what he wears. Whatever he wore lies in its place then.
+fn Goods.wears(mut g: Goods, k: u64) -> bool {
+    if k >= BAG { return false }
+    let .Some(i) = g.bag[k] else { return false }
+    let at = g.place_for(i)
+    g.bag[k] = g.worn[at]
+    g.worn[at] = .Some(i)
+    true
+}
+/// Off into the bag. An axe stays in the hand: nobody fights with none.
+fn Goods.takes_off(mut g: Goods, at: u64) -> bool {
+    if at < 2 || at >= WORN || g.worn[at].is_none() { return false }
+    for k in 0..BAG { if g.bag[k].is_none() { g.bag[k] = g.worn[at] ; g.worn[at] = .None ; return true } }
+    false
+}
+fn Goods.melts(mut g: Goods, k: u64) -> bool {
+    if k >= BAG { return false }
+    let .Some(i) = g.bag[k] else { return false }
+    g.bag[k] = .None
+    g.amber = std.num.min(g.amber + i.melts(), 99999)
+    true
+}
+fn Goods.betters(mut g: Goods, hand: u64) -> bool {
+    if hand > 1 { return false }
+    let .Some(i) = g.worn[hand] else { return false }
+    if i.better >= BETTER || g.amber < i.price() { return false }
+    g.amber -= i.price()
+    let n = i
+    n.better += 1
+    g.worn[hand] = .Some(n)
+    true
+}
+
+/// What all of it comes to in the fight. Worked out anew whenever something changes.
+@derive(Copy, Eq)
+pub struct Might {
+    health: f32 = HERO_HEALTH
+    /// Times the harm of every blow, times the way he goes, part of a hit that is left.
+    harm: f32 = 1.0
+    speed: f32 = 1.0
+    left: f32 = 1.0
+    rage: f32 = 0.0
+    life: f32 = 0.0
+    ranks: [u32; 3] = [0, 0, 0]
+    /// Bit `n` for the gold piece with the name `n`.
+    gold: u32 = 0
+}
+fn Might.has(m: Might, name: u32) -> bool { m.gold >> name & 1 == 1 }
+fn Might.rank(m: Might, line: u64) -> f32 { m.ranks[line].to_f32() }
+fn Goods.might(g: Goods) -> Might {
+    let l = (g.level() - 1).to_f32()
+    let sum: [f32; 7] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let gold: u32 = 0
+    for w in g.worn {
+        if w is .Some(i) {
+            let (what, much) = i.own()
+            sum[what.to_u64()] += much
+            sum[i.one.to_u64()] += extra(i.one, i.level)
+            sum[i.two.to_u64()] += extra(i.two, i.level)
+            if i.quality == 2 { gold |= 1u32 << i.name }
+        }
+    }
+    // the two plain axes of the beginning are the measure
+    Might {
+        health: HERO_HEALTH + 8.0 * l + sum[HEALTH.to_u64()]
+        harm: (1.0 + 0.06 * l) * (1.0 + (sum[HARM.to_u64()] - 8.0) / 100.0)
+        speed: 1.0 + sum[SPEED.to_u64()].min(25.0) / 100.0
+        left: 1.0 - sum[ARMOUR.to_u64()].min(50.0) / 100.0
+        rage: sum[RAGE.to_u64()]
+        life: sum[LIFE.to_u64()] + (if gold >> NAILS & 1 == 1 { 4.0f32 } else { 0.0 })
+        ranks: g.ranks
+        gold
+    }
+}
+
+fn write_item(mut out: str, x: Option<Item>) { if x is .Some(i) { for n in [i.kind + 1, i.quality, i.level, i.better, i.name, i.one, i.two] { out.push(" $n") } } else { out.push(" 0") } }
+/// As numbers with blanks between them, for the page to keep. `read` takes the same in the same order; what isn't as it should be is none.
+fn Goods.write(g: Goods, mut out: str) {
+    for n in [g.amber, g.learned, g.points, g.ranks[0], g.ranks[1], g.ranks[2]] { out.push(" $n") }
+    for all in [g.worn.clone(), g.bag.clone()] {
+        for x in all { write_item(mut out, x) }
+    }
+}
+/// The numbers of a text one after the other. Past its end, or at something that is no number, `ok` is false from then on.
+struct Numbered { all: Vec<u32>, at: u64 = 0, ok: bool = true }
+fn numbered(text: str) -> Numbered {
+    let (all, now, some, ok): (Vec<u32>, u32, bool, bool) = ([], 0, false, true)
+    for c in text.chars() {
+        if c >= 48 && c <= 57 { if now > 99999999 { ok = false ; break } ; now = now * 10 + (c - 48) ; some = true }
+        else if c == 32 { if some { all.push(now) } ; now = 0 ; some = false }
+        else { ok = false ; break }
+    }
+    if some { all.push(now) }
+    Numbered { all, ok }
+}
+/// The next one, which has to be at most `most`.
+fn Numbered.next(mut n: Numbered, most: u32) -> u32 {
+    if !n.ok || n.at >= n.all.len() { n.ok = false ; return 0 }
+    let x = n.all[n.at]
+    n.at += 1
+    if x > most { n.ok = false ; return 0 }
+    x
+}
+fn read_item(mut n: Numbered) -> Option<Item> {
+    let kind = n.next(KINDS)
+    if kind == 0 { return .None }
+    let i = Item { kind: kind - 1, quality: n.next(2), level: n.next(9), better: n.next(BETTER), name: n.next(8), one: n.next(6), two: n.next(6) }
+    if i.quality == 2 && (i.name == 0 || gold_kind(i.name) != i.kind) || i.level == 0 { n.ok = false }
+    .Some(i)
+}
+fn read_goods(mut n: Numbered) -> Goods {
+    let g = Goods { worn: [], bag: [], amber: n.next(99999), learned: n.next(NEEDS[NEEDS.len() - 1]), points: n.next(TOP), ranks: [n.next(MOST_RANK), n.next(MOST_RANK), n.next(MOST_RANK)] }
+    for k in 0..WORN {
+        let i = read_item(mut n)
+        // each piece at its own place, and an axe in each hand
+        if i is .Some(x) { if (if k < 2 { 0 } else { k - 1 }) != x.kind.to_u64() { n.ok = false } } else if k < 2 { n.ok = false }
+        g.worn.push(i)
+    }
+    for _ in 0..BAG { g.bag.push(read_item(mut n)) }
+    // no more points than levels give
+    if g.points + g.ranks[0] + g.ranks[1] + g.ranks[2] != g.level() - 1 { n.ok = false }
+    g
+}

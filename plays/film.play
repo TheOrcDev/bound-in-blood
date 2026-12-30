@@ -1,0 +1,729 @@
+# Written by video/take.mjs: {"wait":42,"stop":-2.23,"last":1.5,"mid":-0.04,"out":3.6,"round":25,"reach":2.43,"go":4.63}
+seed 1001
+level high
+hold begin 1 point 0.59545 -0.04707
+wait 1 point 0.63912 -0.04707
+wait 1 point 0.67798 -0.04707
+wait 1 point 0.71257 -0.04707
+wait 1 point 0.74335 -0.04707
+wait 1 point 0.77075 -0.04707
+wait 1 point 0.79513 -0.04707
+wait 1 point 0.81683 -0.04707
+wait 1 point 0.83615 -0.04707
+wait 1 point 0.85334 -0.04707
+wait 1 point 0.86863 -0.04707
+wait 1 point 0.88225 -0.04707
+wait 1 point 0.89437 -0.04707
+wait 1 point 0.90515 -0.04707
+wait 1 point 0.91475 -0.04707
+wait 1 point 0.9233 -0.04707
+wait 1 point 0.9309 -0.04707
+wait 1 point 0.93767 -0.04707
+wait 1 point 0.94369 -0.04707
+wait 1 point 0.94905 -0.04707
+wait 1 point 0.95382 -0.04707
+wait 1 point 0.95806 -0.04707
+wait 1 point 0.96184 -0.04707
+wait 1 point 0.96521 -0.04707
+wait 1 point 0.9682 -0.04707
+wait 1 point 0.97086 -0.04707
+wait 1 point 0.97323 -0.04707
+wait 1 point 0.97534 -0.04707
+wait 1 point 0.97722 -0.04707
+wait 1 point 0.97889 -0.04707
+wait 1 point 0.98038 -0.04707
+wait 1 point 0.9817 -0.04707
+wait 1 point 0.98288 -0.04707
+wait 1 point 0.98393 -0.04707
+wait 1 point 0.98486 -0.04707
+wait 1 point 0.98569 -0.04707
+wait 1 point 0.98643 -0.04707
+wait 1 point 0.98709 -0.04707
+wait 1 point 0.98768 -0.04707
+wait 1 point 0.9882 -0.04707
+wait 1 point 0.98866 -0.04707
+wait 1 point 0.98908 -0.04707
+hold right+ahead 1 point 0.98944 -0.04707
+hold right+ahead 1 point 1.00261 -0.03702
+hold right+ahead 1 point 1.01425 -0.02813
+hold right+ahead 1 point 1.02456 -0.02026
+hold right+ahead 1 point 1.03369 -0.01329
+hold right+ahead 1 point 1.04182 -0.00709
+hold right+ahead 1 point 1.04899 -0.00161
+hold right+ahead 1 point 1.05536 0.00325
+hold right+ahead 1 point 1.06101 0.00757
+hold right+ahead 1 point 1.06603 0.0114
+hold right+ahead 1 point 1.07048 0.0148
+hold right+ahead 1 point 1.07444 0.01782
+hold right+ahead 1 point 1.07795 0.0205
+hold right+ahead 1 point 1.0811 0.02288
+hold right+ahead 1 point 1.08387 0.02502
+hold right 1 point 1.08634 0.0269
+hold right 1 point 1.09831 0.01893
+hold right 1 point 1.10904 0.0118
+hold right 1 point 1.11864 0.00543
+hold right 1 point 1.12718 -0.00026
+hold right 1 point 1.13483 -0.00534
+hold right 1 point 1.14167 -0.00988
+hold right 1 point 1.14774 -0.01393
+hold right 1 point 1.15319 -0.01754
+hold right 1 point 1.15804 -0.02076
+hold right 1 point 1.16234 -0.02363
+hold right 1 point 1.16621 -0.02619
+hold right 1 point 1.16965 -0.02848
+hold right 1 point 1.17269 -0.03051
+hold right 1 point 1.17543 -0.03232
+hold right 1 point 1.17787 -0.03394
+hold right 1 point 1.18001 -0.03538
+hold right 1 point 1.18195 -0.03666
+hold right 1 point 1.18368 -0.0378
+hold right 1 point 1.18519 -0.03882
+hold right 1 point 1.18656 -0.03972
+hold right 1 point 1.18779 -0.04053
+hold right 1 point 1.18884 -0.04125
+hold right 1 point 1.18982 -0.04189
+hold right 1 point 1.19068 -0.04246
+hold right 1 point 1.19142 -0.04296
+hold right 1 point 1.19211 -0.04341
+hold right 1 point 1.19273 -0.04382
+hold right 1 point 1.19324 -0.04417
+hold right 1 point 1.19373 -0.04449
+hold right 1 point 1.19417 -0.04477
+hold right 1 point 1.19453 -0.04503
+hold right 1 point 1.19488 -0.04525
+hold right 1 point 1.19519 -0.04545
+hold right 1 point 1.19543 -0.04563
+hold right 1 point 1.19568 -0.04579
+hold right 1 point 1.1959 -0.04593
+hold right 1 point 1.19607 -0.04605
+hold right 1 point 1.19625 -0.04616
+hold right 1 point 1.19641 -0.04626
+hold right 1 point 1.19652 -0.04635
+hold right 1 point 1.19665 -0.04643
+hold right 1 point 1.19677 -0.0465
+hold right 1 point 1.19684 -0.04656
+hold right 1 point 1.19693 -0.04662
+hold right 1 point 1.19702 -0.04667
+hold right 1 point 1.19706 -0.04671
+hold right 1 point 1.19713 -0.04675
+hold right 1 point 1.1972 -0.04679
+hold right 1 point 1.19722 -0.04682
+hold right 1 point 1.19727 -0.04684
+hold right 1 point 1.19732 -0.04687
+hold right 1 point 1.19733 -0.04689
+hold right 1 point 1.19737 -0.04691
+hold right 1 point 1.19741 -0.04693
+hold right 1 point 1.19741 -0.04694
+hold right 1 point 1.19744 -0.04696
+hold right 1 point 1.19747 -0.04697
+hold right 1 point 1.19746 -0.04698
+hold right 1 point 1.19749 -0.04699
+hold right 1 point 1.19751 -0.047
+hold right 1 point 1.1975 -0.04701
+hold right 1 point 1.19753 -0.04701
+hold right 1 point 1.19755 -0.04702
+hold right 1 point 1.19753 -0.04702
+hold right 1 point 1.19755 -0.04703
+hold right 1 point 1.19757 -0.04703
+hold right 1 point 1.19755 -0.04704
+hold right 1 point 1.19757 -0.04704
+hold right 1 point 1.19758 -0.04704
+hold right 1 point 1.19756 -0.04705
+hold right 1 point 1.19758 -0.04705
+hold right 1 point 1.19759 -0.04705
+hold strike 1 point 0.71603 -0.11113
+wait 1 point 0.70153 -0.10517
+wait 1 point 0.6894 -0.0991
+wait 1 point 0.67941 -0.09296
+wait 1 point 0.67126 -0.08674
+hold strike 1 point 0.66472 -0.08046
+wait 1 point 0.65963 -0.07412
+wait 1 point 0.6548 -0.06775
+wait 1 point 0.65024 -0.06134
+wait 1 point 0.64584 -0.05491
+hold strike 1 point 0.64159 -0.04842
+wait 1 point 0.63677 -0.03888
+wait 1 point 0.63488 -0.04048
+wait 1 point 0.62573 -0.04291
+wait 1 point 0.6128 -0.03835
+hold strike 1 point 0.61774 -0.03745
+wait 1 point 0.62066 -0.0269
+wait 1 point 0.61738 -0.02632
+wait 1 point 0.61795 -0.02027
+wait 1 point 0.62012 -0.01777
+hold strike 1 point 0.61793 -0.01578
+wait 1 point 0.61653 -0.01206
+wait 1 point 0.61759 -0.01207
+wait 1 point 0.61648 -0.00874
+wait 1 point 0.61463 -0.00884
+hold strike 1 point 0.61473 -0.00689
+wait 1 point 0.61426 -0.00628
+wait 1 point 0.60985 -0.00627
+wait 1 point 0.60399 -0.0062
+wait 1 point 0.59617 -0.00782
+hold strike 1 point 0.58545 -0.00868
+wait 1 point 0.58747 -0.01302
+wait 1 point 0.58386 -0.01653
+wait 1 point 0.57324 -0.02066
+wait 1 point 0.55901 -0.01766
+hold strike 1 point 0.568 -0.02822
+wait 1 point 0.57417 -0.02742
+wait 1 point 0.5735 -0.03511
+wait 1 point 0.57613 -0.03603
+wait 1 point 0.57993 -0.03951
+hold strike 1 point 0.57903 -0.04259
+wait 1 point 0.57861 -0.04314
+wait 1 point 0.5804 -0.04684
+wait 1 point 0.57983 -0.0466
+wait 1 point 0.57838 -0.04939
+hold strike 1 point 0.57873 -0.0497
+wait 1 point 0.57847 -0.05102
+wait 1 point 0.57584 -0.05227
+wait 1 point 0.57317 -0.05288
+wait 1 point 0.56982 -0.05467
+hold strike 1 point 0.56472 -0.05524
+wait 1 point 0.56636 -0.05041
+wait 1 point 0.56767 -0.04475
+wait 1 point 0.56778 -0.03949
+wait 1 point 0.56728 -0.03408
+hold strike 1 point 0.56622 -0.02862
+wait 1 point 0.5646 -0.02314
+wait 1 point 0.56244 -0.01764
+wait 1 point 0.55983 -0.0121
+wait 1 point 0.25922 0.38793
+wait 1 point 0.27131 0.38337
+wait 1 point 0.26353 0.37681
+wait 1 point 0.24472 0.38766
+wait 1 point 0.24829 0.3732
+wait 1 point 0.24897 0.38549
+wait 1 point 0.23592 0.37515
+wait 1 point 0.23375 0.38042
+wait 1 point 0.23667 0.37834
+wait 1 point 0.23586 0.39072
+wait 1 point 0.23597 0.40483
+wait 1 point 0.24112 0.40769
+wait 1 point 0.2399 0.41746
+wait 1 point 0.23586 0.41774
+wait 1 point 0.23576 0.42237
+wait 1 point 0.23356 0.42335
+wait 1 point 0.22806 0.42401
+wait 1 point 0.22478 0.42591
+wait 1 point 0.22195 0.42478
+wait 1 point 0.21685 0.4266
+wait 1 point 0.21262 0.42556
+wait 1 point 0.20976 0.42648
+wait 1 point 0.20593 0.42632
+wait 1 point 0.2022 0.42635
+wait 1 point 0.19986 0.42692
+wait 1 point 0.19746 0.42658
+wait 1 point 0.1949 0.42734
+wait 1 point 0.19203 0.42375
+wait 1 point 0.18858 0.41789
+wait 1 point 0.18414 0.40893
+hold strike 1 point 0.17969 0.39767
+wait 1 point 0.16355 0.39295
+wait 1 point 0.16528 0.37918
+wait 1 point 0.16031 0.36593
+wait 1 point 0.15166 0.35994
+hold strike 1 point 0.1444 0.3491
+wait 1 point 0.13727 0.34801
+wait 1 point 0.12628 0.33918
+wait 1 point 0.12002 0.33623
+wait 1 point 0.11631 0.33096
+hold strike 1 point 0.10968 0.32603
+wait 1 point 0.1045 0.32339
+wait 1 point 0.10218 0.31802
+wait 1 point 0.09851 0.31621
+wait 1 point 0.0946 0.31184
+hold strike 1 point 0.09281 0.30974
+wait 1 point 0.09083 0.30689
+wait 1 point 0.08766 0.30213
+wait 1 point 0.08522 0.2962
+wait 1 point 0.08285 0.28765
+hold strike 1 point 0.07946 0.27878
+wait 1 point 0.67642 0.27999
+wait 1 point 0.6829 0.26873
+wait 1 point 0.68193 0.25773
+wait 1 point 0.67671 0.254
+wait 1 point 0.6795 0.24181
+wait 1 point 0.68107 0.24016
+wait 1 point 0.68792 0.23061
+wait 1 point 0.697 0.2273
+wait 1 point 0.70644 0.22177
+wait 1 point 0.71089 0.21668
+wait 1 point 0.71526 0.21403
+wait 1 point -1.32784 -0.80808
+wait 1 point -1.31793 -0.8172
+wait 1 point -1.30851 -0.82961
+wait 1 point -1.29628 -0.8386
+wait 1 point -1.29859 -0.8442
+wait 1 point -1.30203 -0.8491
+wait 1 point -1.30391 -0.85264
+wait 1 point 0.73394 0.19061
+wait 1 point 0.72923 0.18734
+wait 1 point 0.72242 0.18222
+hold strike 1 point 0.71387 0.17715
+wait 1 point 0.71538 0.17004
+wait 1 point 0.71526 0.16246
+wait 1 point 0.71367 0.15423
+wait 1 point 0.71072 0.14544
+hold strike 1 point 0.70657 0.13605
+wait 1 point 0.70131 0.12614
+wait 1 point 0.69477 0.11566
+wait 1 point 0.68739 0.10467
+wait 1 point 0.68188 0.10877
+hold strike 1 point 0.68434 0.09631
+wait 1 point 0.66606 0.0824
+wait 1 point 0.63656 0.08843
+wait 1 point 0.63274 0.0671
+wait 1 point 0.62654 0.07596
+hold strike 1 point 0.60582 0.06022
+wait 1 point 0.62254 0.06969
+wait 1 point 0.64149 0.07023
+wait 1 point 0.6466 0.0702
+wait 1 point 0.65225 0.07577
+hold strike 1 point 0.66339 0.07154
+wait 1 point 0.66742 0.0772
+wait 1 point 0.66838 0.07378
+wait 1 point 0.67387 0.07641
+wait 1 point 0.67715 0.07575
+hold strike 1 point 0.67671 0.07527
+wait 1 point 0.67868 0.07661
+wait 1 point 0.68103 0.07474
+wait 1 point 0.68055 0.07632
+wait 1 point 0.68072 0.07475
+hold strike 1 point 0.68209 0.07542
+wait 1 point 0.68191 0.07489
+wait 1 point 0.68137 0.07456
+wait 1 point 0.68193 0.07478
+wait 1 point 0.67737 0.0726
+hold strike 1 point 0.66801 0.07035
+wait 1 point 0.65565 0.06594
+wait 1 point 0.64003 0.06135
+wait 1 point 0.62078 0.06388
+wait 1 point 0.61095 0.05717
+hold strike 1 point 0.59492 0.05019
+wait 1 point 0.57596 0.0505
+wait 1 point 0.56673 0.04569
+wait 1 point 0.55733 0.05098
+wait 1 point 0.54343 0.04711
+hold strike 1 point 0.53456 0.04915
+wait 1 point 0.52847 0.04813
+wait 1 point 0.51913 0.04701
+wait 1 point 0.51145 0.04795
+wait 1 point 0.50692 0.04554
+hold strike 1 point 0.50096 0.04667
+wait 1 point 0.49484 0.0447
+wait 1 point 0.49115 0.04493
+wait 1 point 0.48739 0.04405
+wait 1 point 0.48189 0.04294
+hold strike 1 point 0.47687 0.0422
+wait 1 point 0.47159 0.04007
+wait 1 point 0.46503 0.03897
+wait 1 point 0.46817 0.03734
+wait 1 point 0.46961 0.03389
+hold strike 1 point 0.4636 0.02982
+wait 1 point 0.45356 0.03277
+wait 1 point 0.464 0.02481
+wait 1 point 0.47166 0.02768
+wait 1 point 0.47259 0.02185
+hold strike 1 point -0.62873 -0.4052
+wait 1 point -0.63028 -0.40742
+wait 1 point -0.636 -0.40946
+wait 1 point -0.64029 -0.40892
+wait 1 point -0.64134 -0.41206
+hold strike 1 point -0.64442 -0.41098
+wait 1 point -0.64801 -0.41337
+wait 1 point -0.64916 -0.41315
+wait 1 point -0.65069 -0.41412
+wait 1 point -0.65098 -0.41391
+hold strike 1 point -0.64788 -0.412
+wait 1 point -0.64249 -0.41052
+wait 1 point -0.63638 -0.40689
+wait 1 point -0.62835 -0.40385
+wait 1 point -0.61839 -0.39932
+hold strike 1 point -0.60779 -0.39477
+wait 1 point -0.59604 -0.38961
+wait 1 point -0.58329 -0.38407
+wait 1 point -0.56972 -0.37819
+wait 1 point -0.55542 -0.372
+hold strike 1 point -0.5405 -0.36555
+wait 1 point -0.58658 -0.37286
+wait 1 point -0.54846 -0.37146
+wait 1 point -0.53812 -0.37341
+wait 1 point -0.54398 -0.35402
+hold strike 1 point -0.52351 -0.36725
+wait 1 point -0.5085 -0.34729
+wait 1 point -0.51236 -0.35635
+wait 1 point -0.54228 -0.36266
+wait 1 point -0.56101 -0.37608
+hold strike 1 point -0.58847 -0.38761
+wait 1 point -0.60935 -0.39061
+wait 1 point -0.61899 -0.40312
+wait 1 point -0.6327 -0.40278
+wait 1 point -0.64653 -0.41172
+hold strike 1 point -0.65233 -0.41267
+wait 1 point -0.65832 -0.41662
+wait 1 point -0.66676 -0.41966
+wait 1 point -0.67078 -0.42011
+wait 1 point -0.67312 -0.42382
+hold strike 1 point -0.6777 -0.42318
+wait 1 point -0.68062 -0.42588
+wait 1 point -0.68149 -0.42578
+wait 1 point -0.68356 -0.42688
+wait 1 point -0.6856 -0.4276
+hold strike 1 point -0.686 -0.42755
+wait 1 point -0.68185 -0.42652
+wait 1 point -0.67393 -0.42216
+wait 1 point -0.66118 -0.41735
+wait 1 point -0.64487 -0.4101
+hold strike 1 point -0.64017 -0.41244
+wait 1 point -0.61389 -0.40643
+wait 1 point -0.59888 -0.40223
+wait 1 point -0.59088 -0.39105
+wait 1 point -0.57767 -0.4005
+hold strike 1 point -0.56661 -0.39714
+wait 1 point -0.56256 -0.40321
+wait 1 point -0.55444 -0.40176
+wait 1 point -0.54484 -0.4032
+wait 1 point -0.54039 -0.40427
+hold strike 1 point -0.53551 -0.40266
+wait 1 point -0.52825 -0.40464
+wait 1 point -0.52382 -0.40236
+wait 1 point -0.52063 -0.40357
+wait 1 point -0.51568 -0.40218
+hold strike 1 point -0.5117 -0.40201
+wait 1 point -0.50777 -0.40092
+wait 1 point -0.50162 -0.39833
+wait 1 point -0.49423 -0.39637
+wait 1 point -0.48705 -0.39248
+wait 1 point 1.28529 -0.14733
+wait 1 point 1.29879 -0.14548
+wait 1 point 1.30307 -0.14488
+wait 1 point 1.30194 -0.13742
+wait 1 point 1.30937 -0.14079
+wait 1 point 1.31493 -0.13337
+wait 1 point 1.30717 -0.12667
+wait 1 point 1.3033 -0.1139
+wait 1 point 1.30099 -0.10451
+wait 1 point 1.29412 -0.09536
+wait 1 point 1.28792 -0.08425
+wait 1 point 1.28406 -0.07681
+wait 1 point 1.27785 -0.06586
+wait 1 point 1.27068 -0.05831
+wait 1 point 1.26533 -0.04867
+wait 1 point 1.25928 -0.04034
+wait 1 point 1.25193 -0.03203
+wait 1 point 1.24553 -0.02319
+wait 1 point 1.23996 -0.0154
+wait 1 point 1.23396 -0.00631
+wait 1 point 1.22873 0.00166
+wait 1 point 1.22434 0.01045
+wait 1 point 1.21974 0.01877
+wait 1 point 1.2155 0.02718
+wait 1 point 1.21154 0.03553
+wait 1 point 1.20773 0.04382
+wait 1 point 1.2041 0.05202
+wait 1 point 1.20056 0.06013
+wait 1 point 1.19713 0.06814
+wait 1 point 1.1938 0.07608
+wait 1 point 1.19051 0.0839
+wait 1 point 1.18648 0.09149
+wait 1 point 1.19225 0.09307
+wait 1 point 1.19739 0.09448
+wait 1 point 1.20195 0.09574
+wait 1 point 1.20601 0.09685
+wait 1 point 1.20962 0.09785
+wait 1 point 1.21283 0.09873
+wait 1 point 1.21569 0.09951
+wait 1 point 1.21823 0.10021
+wait 1 point 1.22049 0.10083
+wait 1 point 1.22251 0.10139
+wait 1 point 1.2243 0.10188
+wait 1 point 1.22589 0.10232
+wait 1 point 1.22731 0.10271
+wait 1 point 1.22857 0.10305
+wait 1 point 1.22969 0.10336
+wait 1 point 1.23069 0.10363
+wait 1 point 1.23157 0.10388
+wait 1 point 1.23236 0.1041
+wait 1 point 1.23307 0.10429
+wait 1 point 1.23369 0.10446
+hold right 1 point 1.23425 0.10461
+hold right 1 point 1.23209 0.10475
+hold right 1 point 1.2275 0.10487
+hold right 1 point 1.22077 0.10498
+hold right 1 point 1.21211 0.10508
+hold dodge+back 1 point 1.08035 -0.04784
+wait 1 point 1.19104 0.10909
+wait 1 point 1.18008 0.11634
+wait 1 point 1.16899 0.12642
+wait 1 point 1.15783 0.13886
+wait 1 point 1.14668 0.15329
+wait 1 point 1.1356 0.16932
+wait 1 point 1.06065 0.17539
+wait 1 point 0.98605 0.18267
+wait 1 point 0.91197 0.19091
+wait 1 point 0.83846 0.19993
+wait 1 point 0.76556 0.20951
+wait 1 point 0.69332 0.21954
+wait 1 point 0.62176 0.22986
+wait 1 point 0.55086 0.24033
+wait 1 point 0.48068 0.25088
+wait 1 point 0.41118 0.26138
+wait 1 point 0.34235 0.27178
+wait 1 point 0.27416 0.282
+wait 1 point 0.20656 0.29199
+wait 1 point 0.13957 0.30168
+wait 1 point 0.07315 0.31106
+wait 1 point 0.00725 0.32006
+wait 1 point -0.05817 0.32868
+wait 1 point -0.12314 0.33687
+wait 1 point -0.18773 0.3446
+wait 1 point -0.25193 0.35187
+wait 1 point -0.25085 0.36858
+wait 1 point -0.24978 0.38463
+wait 1 point -0.24873 0.40003
+hold ahead 1 point -0.2477 0.41478
+hold ahead 1 point -0.2469 0.42649
+hold ahead 1 point -0.24631 0.43556
+hold ahead 1 point -0.24591 0.44231
+hold ahead 1 point -0.24566 0.44702
+hold ahead 1 point -0.24555 0.44994
+hold ahead 1 point -0.24557 0.45128
+hold ahead 1 point -0.2457 0.4512
+hold ahead 1 point -0.24593 0.44987
+hold ahead 1 point -0.24625 0.44742
+hold ahead 1 point -0.24664 0.44397
+hold ahead 1 point -0.24711 0.43962
+hold ahead 1 point -0.24765 0.43446
+hold ahead 1 point -0.24824 0.42857
+hold ahead 1 point -0.24888 0.42202
+hold ahead 1 point -0.24957 0.41487
+hold ahead 1 point -0.25031 0.40717
+hold ahead 1 point -0.25108 0.39897
+hold ahead 1 point -0.2519 0.39032
+hold ahead 1 point -0.25275 0.38125
+hold strike 1 point -0.25362 0.37179
+wait 1 point -0.25441 0.36332
+wait 1 point -0.25512 0.35573
+wait 1 point -0.25575 0.34895
+wait 1 point -0.25631 0.34288
+hold strike 1 point -0.25681 0.33746
+wait 1 point -0.25726 0.33262
+wait 1 point -0.25587 0.32541
+wait 1 point -0.25282 0.31606
+wait 1 point -0.24828 0.30476
+hold strike 1 point -0.24237 0.29167
+wait 1 point -0.24939 0.28234
+wait 1 point -0.23609 0.26783
+wait 1 point -0.23093 0.25388
+wait 1 point -0.23066 0.2475
+hold strike 1 point -0.22938 0.23307
+wait 1 point -0.22873 0.22928
+wait 1 point -0.23285 0.21787
+wait 1 point -0.23273 0.21293
+wait 1 point -0.23057 0.20589
+hold strike 1 point -0.23206 0.19945
+wait 1 point -0.23254 0.19559
+wait 1 point -0.23049 0.18908
+wait 1 point -0.23035 0.18646
+wait 1 point -0.23082 0.18126
+hold strike 1 point -0.22942 0.17856
+wait 1 point -0.22854 0.17514
+wait 1 point -0.22826 0.1715
+wait 1 point -0.22659 0.16824
+wait 1 point -0.22433 0.16364
+hold strike 1 point -0.22263 0.16002
+wait 1 point -0.22156 0.16507
+wait 1 point -0.21175 0.1596
+wait 1 point -0.21001 0.15378
+wait 1 point -0.21296 0.1549
+hold strike 1 point -0.20521 0.15309
+wait 1 point -0.19935 0.16062
+wait 1 point -0.1994 0.15899
+wait 1 point -0.19597 0.16277
+wait 1 point -0.19116 0.16337
+hold strike 1 point -0.19056 0.16367
+wait 1 point -0.18941 0.16578
+wait 1 point -0.18609 0.16448
+wait 1 point -0.18497 0.1665
+wait 1 point -0.18475 0.16537
+hold strike 1 point -0.19344 0.16976
+wait 1 point -0.20289 0.1729
+wait 1 point -0.21319 0.17538
+wait 1 point -0.22236 0.17777
+wait 1 point -0.23112 0.1785
+hold strike 1 point -0.24065 0.17982
+wait 1 point -0.24978 0.17959
+wait 1 point -0.25837 0.17967
+wait 1 point -0.2674 0.17889
+wait 1 point -0.27633 0.17784
+hold strike 1 point -0.28519 0.17643
+wait 1 point -0.29407 0.17466
+wait 1 point -0.30302 0.17241
+wait 1 point -0.31194 0.16987
+wait 1 point -0.33985 0.18594
+hold strike 1 point -0.31692 0.17794
+wait 1 point -0.31637 0.16812
+wait 1 point -0.32867 0.1773
+wait 1 point -0.31776 0.15955
+wait 1 point -0.31073 0.1708
+hold strike 1 point -0.31917 0.15791
+wait 1 point -0.33127 0.17539
+wait 1 point -0.33604 0.18293
+wait 1 point -0.35 0.18887
+wait 1 point -0.3599 0.19928
+hold strike 1 point -0.36173 0.19954
+wait 1 point -0.36804 0.20863
+wait 1 point -0.37536 0.2085
+wait 1 point -0.37678 0.21369
+wait 1 point -0.37902 0.21535
+hold strike 1 point -0.38374 0.21687
+wait 1 point -0.38527 0.21982
+wait 1 point -0.38576 0.21948
+wait 1 point -0.38837 0.22224
+wait 1 point -0.38989 0.22182
+hold strike 1 point -0.3899 0.22337
+wait 1 point -0.39105 0.22365
+wait 1 point -0.3923 0.22401
+wait 1 point -0.39231 0.22483
+wait 1 point -0.39031 0.22242
+hold strike 1 point -0.38667 0.21916
+wait 1 point -0.3804 0.21307
+wait 1 point -0.3723 0.20616
+wait 1 point -0.37865 0.2012
+wait 1 point -0.36281 0.19186
+hold strike 1 point -0.35559 0.18256
+wait 1 point -0.35359 0.18051
+wait 1 point -0.35135 0.16943
+wait 1 point -0.34978 0.1689
+wait 1 point -0.35315 0.16033
+hold strike 1 point -0.35226 0.15806
+wait 1 point -0.34932 0.15341
+wait 1 point -0.35014 0.14914
+wait 1 point -0.34996 0.1473
+wait 1 point -0.34733 0.14257
+hold strike 1 point -0.34662 0.14159
+wait 1 point -0.34661 0.13784
+wait 1 point -0.34475 0.13648
+wait 1 point -0.34343 0.13426
+wait 1 point -0.34253 0.13177
+hold strike 1 point -0.34006 0.1296
+wait 1 point -0.33685 0.12608
+wait 1 point -0.33404 0.12353
+wait 1 point -0.33481 0.12994
+wait 1 point -0.32379 0.12543
+hold strike 1 point -0.32104 0.12046
+wait 1 point -0.32315 0.12241
+wait 1 point -0.31689 0.1215
+wait 1 point -0.31223 0.12995
+wait 1 point -0.31333 0.12903
+wait 1 point -0.31066 0.13349
+wait 1 point -0.30645 0.13465
+wait 1 point -0.31832 0.1372
+wait 1 point -0.32954 0.14142
+wait 1 point -0.33852 0.14209
+wait 1 point -0.34964 0.14595
+wait 1 point -0.36163 0.14653
+wait 1 point -0.37191 0.14904
+wait 1 point -0.38282 0.15026
+wait 1 point -0.39433 0.15086
+wait 1 point -0.40441 0.15145
+wait 1 point -0.41386 0.15036
+wait 1 point -0.42383 0.14996
+wait 1 point -0.43321 0.14799
+wait 1 point -0.44189 0.14636
+wait 1 point -0.4508 0.14389
+wait 1 point -0.45948 0.14117
+wait 1 point -0.46795 0.13807
+wait 1 point -0.47628 0.13464
+wait 1 point -0.48449 0.13075
+wait 1 point -0.49259 0.12656
+wait 1 point 0.92303 -0.00526
+wait 1 point 0.95083 -0.01338
+wait 1 point 0.95447 -0.02348
+wait 1 point 0.94411 -0.01341
+wait 1 point 0.95813 -0.03201
+wait 1 point 0.96775 -0.0198
+wait 1 point 0.96071 -0.03329
+wait 1 point 0.96525 -0.02871
+wait 1 point 0.97485 -0.03241
+wait 1 point 0.9723 -0.0359
+wait 1 point 0.97209 -0.03295
+wait 1 point 0.97898 -0.0396
+wait 1 point 0.97965 -0.03558
+wait 1 point 0.97805 -0.0406
+wait 1 point 0.98189 -0.03904
+wait 1 point 0.98401 -0.04067
+wait 1 point 0.98273 -0.04189
+wait 1 point 0.98431 -0.0411
+wait 1 point 0.98655 -0.04349
+wait 1 point 0.98606 -0.0422
+wait 1 point 0.9864 -0.04407
+wait 1 point 0.9881 -0.04357
+wait 1 point 0.98827 -0.04426
+wait 1 point 0.98813 -0.04471
+wait 1 point 0.98916 -0.04453
+wait 1 point 0.98965 -0.04539
+wait 1 point 0.98947 -0.04499
+wait 1 point 0.98997 -0.0457
+wait 1 point 0.9905 -0.04554
+wait 1 point 0.99044 -0.04584
+wait 1 point 0.99073 -0.04595
+wait 1 point 0.99092 -0.04608
+wait 1 point 0.99109 -0.04619
+wait 1 point 0.99123 -0.04629
+wait 1 point 0.99137 -0.04637
+wait 1 point 0.99148 -0.04645
+wait 1 point 0.99159 -0.04652
+wait 1 point 0.99168 -0.04658
+wait 1 point 0.99176 -0.04663
+wait 1 point 0.99184 -0.04668
+wait 1 point 0.9919 -0.04673
+wait 1 point 0.99196 -0.04677
+wait 1 point 0.99201 -0.0468
+wait 1 point 0.99206 -0.04683
+wait 1 point 0.9921 -0.04686
+wait 1 point 0.99214 -0.04688
+wait 1 point 0.99217 -0.0469
+wait 1 point 0.9922 -0.04692
+wait 1 point 0.99222 -0.04694
+wait 1 point 0.99225 -0.04695
+wait 1 point 0.99227 -0.04697
+wait 1 point 0.99229 -0.04698
+wait 1 point 0.9923 -0.04699
+wait 1 point 0.99232 -0.047
+wait 1 point 0.99233 -0.04701
+wait 1 point 0.99234 -0.04702
+wait 1 point 0.99235 -0.04702
+wait 1 point 0.99236 -0.04703
+wait 1 point 0.99237 -0.04703
+wait 1 point 0.99237 -0.04704
+wait 1 point 0.99238 -0.04704
+wait 1 point 0.99239 -0.04705
+wait 1 point 0.99239 -0.04705
+wait 1 point 0.9924 -0.04705
+wait 1 point 0.9924 -0.04706
+wait 1 point 0.9924 -0.04706
+wait 1 point 0.99241 -0.04706
+wait 1 point 0.99241 -0.04706
+wait 1 point 0.99241 -0.04706
+wait 1 point 0.99241 -0.04706
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99242 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+wait 1 point 0.99243 -0.04707
+expect kills >= 3

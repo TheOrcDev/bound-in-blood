@@ -1,0 +1,86 @@
+namespace world
+
+@derive(Copy)
+pub struct Block { pub ax: f32, pub az: f32, pub bx: f32, pub bz: f32, pub r: f32, pub high: bool }
+pub struct View {
+    pub hero: kit.Vec3, pub camera: kit.Camera, pub time: f32, pub level: u32, pub models: u32, pub meshes: u32,
+    pub chests: Vec<bool>, pub bowls: Vec<bool>, pub hearths: Vec<bool>, pub away: f32
+}
+
+fn spot(x: f32, z: f32) -> kit.Vec3 { kit.vec3(x, 0.0, z) }
+pub fn hearths() -> Vec<kit.Vec3> { [spot(-14.0,-4.0),spot(30.0,5.0),spot(68.0,2.0),spot(112.0,6.0)] }
+pub fn chests() -> Vec<kit.Vec3> { [spot(-36.0,-7.0),spot(24.0,-8.0),spot(92.0,-12.0),spot(57.0,-10.0)] }
+pub fn bowls() -> Vec<kit.Vec3> { [spot(73.0,-6.0),spot(84.0,-7.0),spot(74.0,4.0),spot(85.0,5.0),spot(99.0,0.0),spot(107.0,8.0)] }
+pub fn start() -> kit.Vec3 { spot(-58.0,4.0) }
+
+pub fn clearing_edge() -> Vec<(f32, f32)> {
+    [(-13.0,4.0),(-9.0,9.0),(6.0,10.0),(13.0,6.0),(13.0,-6.0),(9.0,-10.0),(-8.0,-10.0),(-13.0,-6.0)]
+}
+fn disc(x: f32,z: f32,r: f32,high: bool) -> Block { Block { ax:x,az:z,bx:x,bz:z,r,high } }
+fn clearing() -> Vec<Block> {
+    [disc(-5.90,-5.86,0.86,true),disc(5.68,-4.97,0.91,true),disc(-9.64,4.4,0.66,true),disc(8.7,5.7,0.96,true),
+     disc(-2.7,-8.0,0.8,true),disc(3.2,8.3,0.91,true),disc(-4.3,6.5,0.74,true),
+     disc(-4.1,-5.7,0.8,false),disc(1.0,-7.8,1.17,false),disc(6.7,2.1,0.94,false),disc(-7.15,5.04,0.95,false)]
+}
+pub fn clearing_blocks() -> Vec<Block> { clearing() }
+fn timber(x:f32,z:f32,r:f32) -> Block { disc(x,z,r,true) }
+fn rock(x:f32,z:f32,r:f32) -> Block { disc(x,z,r,false) }
+fn span(ax:f32,az:f32,bx:f32,bz:f32,r:f32,high:bool) -> Block { Block {ax,az,bx,bz,r,high} }
+fn woods() -> Vec<Block> {
+    [
+        timber(-60.5,0.5,1.05), timber(-56.2,-1.2,0.85), rock(-55.0,-0.6,0.83), timber(-56.0,7.6,0.84),
+        rock(-52.3,5.1,1.1),timber(-50.5,5.3,0.76),timber(-50.9,-4.5,0.83),rock(-49.3,-4.2,1.0),
+        timber(-46.4,-7.2,0.92),timber(-44.5,3.8,0.89),rock(-42.9,3.5,0.76),rock(-42.0,-5.7,1.2),
+        timber(-40.8,-5.5,0.74),timber(-39.5,5.2,1.0),timber(-37.1,-3.3,0.76),rock(-34.2,-3.6,0.81),
+        timber(-33.7,8.0,0.82),timber(-31.8,-1.9,0.88),rock(-30.8,-2.5,0.63),timber(-28.5,6.1,0.88),
+        rock(-27.6,5.2,0.71),timber(-26.7,-4.4,1.06),timber(-23.3,3.3,0.92),rock(-22.2,3.0,0.83),
+        timber(-20.2,-7.0,0.89),timber(-17.7,3.8,1.19),rock(-16.5,3.5,1.1),timber(-16.4,-6.8,0.82),
+        timber(-12.2,-5.1,0.78),rock(-10.8,-4.7,0.74),
+        timber(11.9,-6.6,0.96),rock(12.7,-5.7,0.86),timber(13.2,4.0,0.85),rock(14.1,3.5,0.83),
+        timber(22.3,-4.2,0.84),rock(22.9,-3.3,0.74),timber(22.8,5.0,1.12),rock(24.1,4.9,1.02),
+        timber(27.1,-3.7,0.98),timber(28.0,7.0,0.87),rock(29.3,-3.4,1.21),
+        timber(32.4,-3.8,0.83),rock(33.64,-2.4,0.98),timber(34.56,6.42,0.84),
+        timber(37.09,-3.38,1.08),rock(38.1,-4.21,0.87),rock(41.47,6.49,0.85),
+        timber(41.48,-7.41,1.03),timber(43.2,6.48,1.09),rock(46.43,7.26,1.26),
+        timber(47.62,-10.4,0.8),rock(50.34,-10.85,1.15),timber(54.68,-7.41,1.03),
+        rock(54.43,4.53,0.76),timber(55.94,6.07,0.89),timber(59.3,-4.37,0.77),
+        rock(60.83,-5.66,1.12),rock(62.98,4.55,0.91)
+    ]
+}
+fn fallen() -> Vec<Block> {
+    [span(-58.0,-4.4,-53.5,-5.6,0.5,false),span(-46.4,1.2,-41.8,1.64,0.51,false),
+     span(-30.8,-4.4,-26.6,-6.25,0.48,false),span(-15.3,6.1,-10.9,7.6,0.46,false),
+     span(8.7,2.1,13.3,2.64,0.5,false),span(24.7,-5.6,29.3,-6.8,0.5,false)]
+}
+pub fn edge() -> Vec<(f32, f32)> {
+    [(-62.0,6.0),(-58.0,9.0),(-48.0,7.0),(-43.0,7.5),(-34.0,10.0),(-27.0,9.0),(-21.0,5.0),(-9.0,9.0),(6.0,10.0),(13.0,9.0),(18.0,11.0),(25.0,9.0),(32.0,10.0),
+     (41.0,9.0),(52.0,11.0),(61.0,8.0),(64.0,5.0),(65.0,-0.35),(66.0,-0.35),
+     (68.0,4.7),(73.0,8.2),(82.0,9.0),(88.0,5.6),(93.0,6.6),(100.0,12.0),(107.0,14.0),(115.0,10.0),(119.0,6.0),
+     (123.0,7.0),(127.0,11.0),(135.0,12.0),(142.0,8.0),(146.0,3.0),(146.0,-4.0),(141.0,-10.0),(133.0,-13.0),(125.0,-11.0),(120.0,-5.0),
+     (117.0,-3.3),(112.0,-3.4),(108.0,-11.0),(101.0,-12.0),(96.0,-6.0),(98.0,-13.0),(94.0,-16.0),(89.0,-15.0),(87.0,-12.0),(88.0,-5.0),
+     (84.0,-10.0),(76.0,-12.0),(71.0,-9.0),(66.0,-5.75),(64.0,-5.75),(61.0,-11.0),(49.0,-13.0),(39.0,-11.0),(32.0,-10.0),(22.0,-11.0),(15.0,-10.0),(9.0,-10.0),(-8.0,-10.0),(-16.0,-9.0),(-24.0,-10.0),(-31.0,-8.0),(-37.0,-10.0),(-40.0,-8.0),(-46.0,-10.0),(-50.0,-8.0),(-56.0,-7.0),(-62.0,-4.0)]
+}
+pub fn blocks() -> Vec<Block> {
+    let out = clearing()
+    for b in woods() { out.push(b) }
+    for b in fallen() { out.push(b) }
+    for (x,z,_) in ring() { out.push(timber(x,z,0.52)) }
+    for q in pillars() { out.push(timber(q.x,q.z,0.84)) }
+    for q in hearths() { out.push(rock(q.x,q.z,0.46)) }
+    for q in bowls() { out.push(rock(q.x,q.z,0.39)) }
+    for q in chests() { out.push(rock(q.x,q.z,0.52)) }
+    // A long cold pool, with three overlapping shores.
+    for x in [100.8f32,103.0,105.2] { out.push(rock(x,-6.0,if x==103.0 { 4.1 } else { 3.35 })) }
+    // Leave the trunk and the shallows open. Caps at the water's edge
+    // are round so gliding past an end won't catch a foot.
+    for x in [16.68f32,18.0,19.32] {
+        out.push(span(x,-12.0,x,-7.79,0.86,false))
+        out.push(span(x,-4.22,x,-2.11,0.86,false))
+        out.push(span(x,2.11,x,12.0,0.86,false))
+    }
+    out
+}
+/// Opposite pairs at 6.5 m from the stag. Shared by walking, charge hits and art.
+pub fn pillars() -> Vec<kit.Vec3> {
+    [spot(127.4,-4.6),spot(136.6,-4.6),spot(127.4,4.6),spot(136.6,4.6)]
+}

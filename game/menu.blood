@@ -1,0 +1,117 @@
+/// The buttons of the first screen, after a fall and after the end. Mouse: move onto one and click. Keys: W and S or the arrows choose, Enter or
+/// Space takes, Escape goes back. What was kept is only thrown away after a question, and the button that keeps it is marked first. Whoever still
+/// hammers the keys of the fight can't answer that question with them: only Enter or a click throws anything away, and not at once.
+namespace game
+
+@derive(Copy, Eq)
+enum Choice { Starts, GoesOn, Asks, Keeps, Anew, Stands, WalksOn, Refills }
+/// Its middle is `y` below the middle of the picture, in hundredths of the picture's shorter side, like the fields of the bag.
+struct Button { does: Choice, says: str, tells: str = "", y: f32, high: f32 = 7.4 }
+const BUTTON_WIDE: f32 = 62.0
+/// So many steps the question has to stand there before it can be answered with yes.
+const THINKS: u32 = 30
+
+/// The place where he goes on: the last hearth stone he woke.
+fn place_of(hearth: Option<u32>) -> str {
+    match hearth { .Some(0) => "At the clearing", .Some(1) => "Past the stream", .Some(2) => "At the mouth of the cave", .Some(_) => "Before the last hall", .None => "At the edge of the wood" }
+}
+fn whereabouts(g: Play) -> str { "${place_of(g.hearth)},  level ${g.goods.level()},  ${g.goods.amber} amber" }
+
+/// What there is to choose now. Nothing while one plays, and nothing in the staged scenes: there any button goes on, as before.
+fn buttons(g: Play) -> Vec<Button> {
+    if staged(g.seed) { return [] }
+    if g.asks { return [Button { does: .Keeps, says: "Keep my game", y: 4.5 }, Button { does: .Anew, says: "Begin anew", y: 14.0 }] }
+    if g.state == .Menu {
+        if g.goes_on { return [Button { does: .GoesOn, says: "Continue", tells: whereabouts(g), y: 20.0, high: 11.4 }, Button { does: .Asks, says: "New game", y: 30.8 }] }
+        return [Button { does: .Starts, says: "Start", y: 24.0, high: 9.4 }]
+    }
+    if g.ticks - g.ended <= 60 { return [] }
+    if g.state == .Lost { return [Button { does: .Stands, says: "Continue", tells: whereabouts(g), y: 15.0, high: 11.4 }, Button { does: .Asks, says: "New game", y: 25.8 }] }
+    if g.state == .Won { return [Button { does: .WalksOn, says: "Walk on", y: 14.0 }, Button { does: .Refills, says: "Fill the wood again", tells: "All that lived in it comes back. You keep all you have", y: 25.0, high: 11.4 }] }
+    []
+}
+/// Which button this step takes. A click takes the one under the arrow, a key the marked one.
+fn taken(mut g: Play, i: kit.Input) -> Option<Choice> {
+    let all = buttons(g)
+    let (x, y) = arrow_of(i.now)
+    // an arrow that lay there before the buttons came chooses none of them
+    let moved = (g.arrow_x != x || g.arrow_y != y) && g.ticks > 1 && all.len() > 0
+    g.arrow_x = x
+    g.arrow_y = y
+    if all.len() == 0 { g.chosen = 0 ; return .None }
+    if g.chosen >= all.len() { g.chosen = 0 }
+    let click = i.pressed(STRIKE)
+    let on: Option<u64> = .None
+    for k in 0..all.len() { if x.abs() <= BUTTON_WIDE / 2.0 && (y - all[k].y).abs() <= all[k].high / 2.0 { on = .Some(k) } }
+    // an arrow that lies still doesn't take the choice away from the keys
+    if (moved || click) && on is .Some(k) { g.chosen = k }
+    let was = g.chosen
+    if (i.pressed(BACK) || i.pressed(RIGHT)) && g.chosen + 1 < all.len() { g.chosen += 1 }
+    if (i.pressed(AHEAD) || i.pressed(LEFT)) && g.chosen > 0 { g.chosen -= 1 }
+    if g.asks && i.pressed(LEAVES) { return .Some(.Keeps) }
+    if click {
+        if on is .Some(k) { return sure(g, all[k].does) }
+        // beside the buttons a click still stands him up and walks on, as it always did; it never throws anything away
+        return if g.asks || g.state == .Menu { .None } else { .Some(all[0].does) }
+    }
+    // what was only marked in this very step nobody has seen yet
+    if g.chosen != was { return .None }
+    if i.pressed(BEGIN) || (i.pressed(DODGE) && all[g.chosen].does != .Anew) { return sure(g, all[g.chosen].does) }
+    // R as before, but what was kept is asked for first
+    if i.pressed(RESTART) && !g.asks { if g.state == .Won { return .Some(.Refills) } ; if g.state == .Menu && g.goes_on { return .Some(.Asks) } }
+    .None
+}
+/// Nobody throws all away in the moment in which the question comes.
+fn sure(g: Play, does: Choice) -> Option<Choice> { if does == .Anew && g.ticks - g.asked < THINKS { .None } else { .Some(does) } }
+/// Whether this step was one of the buttons'.
+fn menu_step(mut g: Play, i: kit.Input) -> bool {
+    let .Some(does) = taken(mut g, i) else { return false }
+    match does {
+        .Starts => { g.heard.page = true ; return false }
+        .GoesOn => { g.begun = true ; g.state = .Playing }
+        .Asks => { g.asks = true ; g.asked = g.ticks }
+        .Keeps => { g.asks = false }
+        .Anew => { begins_anew(mut g, false) }
+        .Stands => { stands_up(mut g) }
+        .WalksOn => { g.state = .Playing ; g.over = true ; g.quiet = 0 ; keeps(mut g) }
+        .Refills => { begins_anew(mut g, true) }
+    }
+    g.chosen = 0
+    // the click that took it is no blow
+    g.stale = i.now.held
+    g.kept = 0
+    g.heard.page = true
+    true
+}
+/// The same world from the beginning; `keeping`: with all he has.
+fn begins_anew(mut g: Play, keeping: bool) {
+    let next = begins_with(g.seed, g.level, .Some(g.ways.clone()))
+    next.begun = true
+    next.state = .Playing
+    next.eye.away = g.eye.away
+    next.eye.wants = g.eye.wants
+    // who has cleared the whole wood keeps what he has, and it fills again
+    if keeping { next.goods = g.goods.clone() ; next.finds = g.finds ; renew(mut next) ; next.hero.health = next.hero.might.health }
+    // what the page kept is of the game before
+    keeps(mut next)
+    g = next
+}
+
+fn menu_shown(mut w: kit.Words, g: Play) {
+    let (pale, dim) = (kit.rgb(PALE), kit.rgb(0xDDD2B8))
+    if g.asks {
+        w.box(.Middle, 0.0, 0.0, 400.0, 220.0, 0.0, kit.rgb(0x050403).faded(0.6))
+        chest_lid(mut w, 88.0, 50.0)
+        w.text(.Middle, 0.0, -14.5, 5.6, pale, "Begin anew?")
+        w.text(.Middle, 0.0, -7.6, 3.2, kit.rgb(0xE0A080), "Level ${g.goods.level()}, ${g.goods.amber} amber and all you wear will be gone")
+    }
+    let all = buttons(g)
+    for k in 0..all.len() {
+        let (b, on) = (all[k].clone(), k == g.chosen)
+        field(mut w, .Middle, 0.0, b.y, BUTTON_WIDE, b.high, if on { kit.rgb(0xF6D27A) } else { kit.rgb(0x5C4C31) }, if on { kit.rgb(0x3A2413) } else { kit.rgb(0x17120E).faded(0.92) })
+        let two = b.tells.len() > 0
+        w.text(.Middle, 0.0, if two { b.y - 1.9 } else { b.y - 0.1 }, if k == 0 { 4.8 } else { 4.0 }, if on { kit.rgb(0xFFE9B8) } else { dim }, b.says)
+        if two { w.text(.Middle, 0.0, b.y + 2.9, 2.7, if on { pale } else { dim }, b.tells) }
+        if on { for side in [-1.0f32, 1.0] { w.icon(.Middle, side * (BUTTON_WIDE / 2.0 - 4.0), b.y, 2.4, kit.rgb(0xF6D27A), "M50 0L100 50L50 100L0 50Z") } }
+    }
+}

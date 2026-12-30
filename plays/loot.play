@@ -1,0 +1,7 @@
+# Things on the ground with their names, and him with all that can be worn.
+seed 1004
+level medium
+hold begin 1
+wait 60
+expect drops = 8
+expect level = 5

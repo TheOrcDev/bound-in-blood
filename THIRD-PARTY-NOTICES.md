@@ -1,0 +1,19 @@
+# Third-party notices
+
+Parts of `engine/`, the copy of ORC BLOOD that the game is built with, and of `orc/`, the command that builds it, are taken over from others. They keep the licence of the original; the game's own "MIT or Apache 2.0" doesn't cover them.
+
+| Taken over from | Where | Licence |
+|---|---|---|
+| Godot 4.7.2: clip import, sampling, mixing, cross-fades and key thinning | `engine/model/clips.blood`, `engine/model/pose.blood`, `engine/model/player.blood`, `engine/model/math.blood` | MIT |
+| FreeBSD msun, arccosine (Sun Microsystems) | `engine/model/math.blood` | Sun's permissive notice |
+| PBR Neutral tone mapper (Khronos Group, ToneMapping), rewritten with other names | `engine/plain/tone.wgsl`, `engine/plain/shader.blood` | Apache-2.0 |
+| Blood 0.0.23 (`blood guide effects`) | `engine/docs/blood.md` | MIT |
+| Barlow Semi Condensed SemiBold, a font (The Barlow Project Authors) | `orc/cli/web/letters.ttf` | SIL Open Font License 1.1 |
+
+The notices themselves, word for word, are in [engine/THIRD-PARTY-NOTICES.md](engine/THIRD-PARTY-NOTICES.md) and, the same text, in [orc/THIRD-PARTY-NOTICES.md](orc/THIRD-PARTY-NOTICES.md). They speak of the engine's own repository: what they call `packages/model`, `kit/plain` and `docs` is `engine/model`, `engine/plain` and `engine/docs` here, `cli` is `orc/cli`, and some of what they list isn't in this repository.
+
+Not in this repository, but inside the finished game: Blood's standard library and its package `image` (MIT, Anomaly), which the compiler brings. `orc publish` writes all notices into `licences.html`.
+
+## The game's models and pictures
+
+Models and pictures were made with the help of AI tools, directed by OrcDev. They were made for this game and are under its own "MIT or Apache 2.0", like the code, see [CREDITS.md](CREDITS.md): `assets/axe-bone.glb`, `assets/axe-ember.glb`, `assets/axe.glb`, `assets/barbarian.glb`, `assets/belt.glb`, `assets/boot.glb`, `assets/bracer.glb`, `assets/crawler-far.glb`, `assets/crawler.glb`, `assets/flask.glb`, `assets/hound-far.glb`, `assets/hound.glb`, `assets/mantle.glb`, `assets/mask.glb`, `assets/rootling-far.glb`, `assets/rootling.glb`, `assets/splinter.glb`, `assets/splitjaw.glb`, `assets/sporeback.glb`, `assets/stag.glb`, `assets/thrower-far.glb`, `assets/thrower.glb`, `assets/troll-far.glb`, `assets/troll.glb`, `assets/ui/amber.webp`, `assets/ui/amulet.webp`, `assets/ui/axe.webp`, `assets/ui/belt.webp`, `assets/ui/boots.webp`, `assets/ui/bracer.webp`, `assets/ui/drink.webp`, `assets/ui/helmet.webp`, `assets/ui/leap.webp`, `assets/ui/mantle.webp`, `assets/ui/portrait.webp`, `assets/ui/roar.webp`, `assets/ui/throw.webp`, `assets/ui/whirl.webp`, `assets/w_ancient.glb`, `assets/w_aspen.glb`, `assets/w_bough.glb`, `assets/w_bracken.glb`, `assets/w_brazier.glb`, `assets/w_break.glb`, `assets/w_caps.glb`, `assets/w_capstone.glb`, `assets/w_chest.glb`, `assets/w_circle.glb`, `assets/w_colossus.glb`, `assets/w_copse.glb`, `assets/w_crossing.glb`, `assets/w_deep.glb`, `assets/w_drop_amber.glb`, `assets/w_drop_amulet.glb`, `assets/w_drop_axe.glb`, `assets/w_drop_belt.glb`, `assets/w_drop_boots.glb`, `assets/w_drop_bracers.glb`, `assets/w_drop_flask.glb`, `assets/w_drop_mantle.glb`, `assets/w_drop_mask.glb`, `assets/w_elder.glb`, `assets/w_fall.glb`, `assets/w_fern.glb`, `assets/w_fissure.glb`, `assets/w_flowstone.glb`, `assets/w_ford.glb`, `assets/w_ghostcaps.glb`, `assets/w_glade.glb`, `assets/w_granite.glb`, `assets/w_grasses.glb`, `assets/w_hazel.glb`, `assets/w_heart.glb`, `assets/w_hearth.glb`, `assets/w_lid.glb`, `assets/w_mould.glb`, `assets/w_rubble.glb`, `assets/w_ruts.glb`, `assets/w_schist.glb`, `assets/w_sedge.glb`, `assets/w_shale.glb`, `assets/w_shoal.glb`, `assets/w_snag.glb`, `assets/w_spike.glb`, `assets/w_starwort.glb`, `assets/w_upright.glb`, `assets/w_wrack.glb`, `docs/bound-in-blood.jpg`.
